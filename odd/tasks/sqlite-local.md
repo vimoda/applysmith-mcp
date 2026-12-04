@@ -1,5 +1,5 @@
 # SQLite for local use, PostgreSQL for servers
-Objective: run the MCP locally with no Docker and no database server. Branch: `feat/local-run` (pull request #3).
+Objective: run the MCP locally with no Docker and no database server. Branch: `feat/sqlite-local`.
 Delivery: ask-on-risk, one pull request. Runner: `npm test` (needs Docker), `npm run test:sqlite` (does not).
 
 ## How to work on this plan (any agent or person)
@@ -43,3 +43,4 @@ MySQL; moving data between SQLite and PostgreSQL; public or recruiter features; 
 - Verification of 538c594 failed S3 (raw SQL could restore a consent or take over a row) and S5 (a `file:` path made readable files), plus: repository reached through a link or spelling, concurrent first open, text PostgreSQL rejects, account tools untested on SQLite. Fixed in one batch; 169 tests passed, 6 skipped; `test:sqlite` 36 passed. A lock held by another program still pauses the server up to 2 s (documented).
 - Native review review-a268bfd7d947f5d5: one correction (settings of the Docker run stop the new run, d956df7), then approved; 171 tests passed, 6 skipped. Follow-ups (non-blocking): PostgreSQL URL for the local run is not checked or migrated; reads take the SQLite write lock; a taken profile id raises a misleading message; consent errors are matched by text; `node scripts/local.mjs` run from another folder with a relative `sqlite:` path can write inside the repository.
 - Next: update pull request #3; merge is the maintainer's decision.
+- 2026-12-04: pull request #3 was merged with only the Docker runner. This work moved to `feat/sqlite-local` on top of main (same tree as the reviewed commit; commit ids above are from `feat/local-run`). Next: open a new pull request.

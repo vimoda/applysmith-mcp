@@ -1,11 +1,11 @@
 # Handoff
-Updated: 2026-12-04, branch `feat/local-run`.
+Updated: 2026-12-04, branch `feat/sqlite-local`.
 ## Goal
 Run the MCP locally with SQLite and no Docker; keep PostgreSQL for servers.
 ## Done
 T1-T4 of `odd/tasks/sqlite-local.md`, independent verification and native review (approved after one correction).
 ## Next
-Check CI on pull request #3, then the maintainer decides the merge. Follow-ups are at the end of the plan's log.
+Push `feat/sqlite-local` and open a new pull request (#3 merged without this work). The maintainer decides the merge. Follow-ups are at the end of the plan's log.
 ## Decisions
 SQLite only on loopback because it has no row-level security. MySQL and PGlite were rejected.
 ## Gotchas
