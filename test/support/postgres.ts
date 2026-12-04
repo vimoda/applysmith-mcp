@@ -28,7 +28,10 @@ export default async function setup(project: TestProject) {
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
   }
-  for (const _run of ['first', 'repeated, which must be harmless']) await migrate(adminUrl, 'app-secret');
+  const applyMigrations = () => migrate(adminUrl, 'app-secret');
+  await applyMigrations();
+  const verifyMigrationsAreRepeatable = applyMigrations;
+  await verifyMigrationsAreRepeatable();
 
   project.provide('adminUrl', adminUrl);
   project.provide('appUrl', `postgres://applysmith_app:app-secret@127.0.0.1:${port}/postgres`);

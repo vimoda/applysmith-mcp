@@ -12,7 +12,8 @@ const dir = resolve(settings.APPLYSMITH_LOCAL_DIR || join(homedir(), '.applysmit
 const port = settings.APPLYSMITH_LOCAL_PORT || '8123';
 const issuerPort = settings.APPLYSMITH_LOCAL_ISSUER_PORT || '8124';
 const user = settings.APPLYSMITH_LOCAL_USER || 'local-user';
-const databaseUrlOfThisRunOnly = settings.APPLYSMITH_LOCAL_DATABASE_URL || `sqlite:${join(dir, 'applysmith.db')}`;
+const withAbsoluteSqlitePath = (url) => (/^sqlite:(?!$|:|file:)/.test(url) ? `sqlite:${resolve(url.slice('sqlite:'.length))}` : url);
+const localDatabaseUrl = withAbsoluteSqlitePath(settings.APPLYSMITH_LOCAL_DATABASE_URL || `sqlite:${join(dir, 'applysmith.db')}`);
 const issuer = 'https://local.issuer.invalid';
 const audience = 'applysmith-local';
 
@@ -53,18 +54,18 @@ function insideRepository(path) {
 
 function requireDataOutsideRepository() {
   if (insideRepository(dir)) fail(`APPLYSMITH_LOCAL_DIR must be outside the repository, got ${dir}`);
-  if (databaseUrlOfThisRunOnly.startsWith('sqlite:') && insideRepository(databaseUrlOfThisRunOnly.slice('sqlite:'.length))) {
+  if (localDatabaseUrl.startsWith('sqlite:') && insideRepository(localDatabaseUrl.slice('sqlite:'.length))) {
     fail('the SQLite file holds personal data: it must be outside the repository');
   }
 }
 
-function refuseSettingsOfTheDockerRunToAvoidSeemingDataLoss() {
+function rejectRemovedDockerSettings() {
   for (const name of ['APPLYSMITH_LOCAL_DB_PORT', 'APPLYSMITH_LOCAL_NAME']) {
     if (settings[name]) fail(`${name} is no longer used: the local run keeps data in SQLite. Unset it, or point APPLYSMITH_LOCAL_DATABASE_URL at your PostgreSQL.`);
   }
 }
 
-async function requireFreePortSoNoOtherRunAnswersTheHealthCheck() {
+async function requireFreePort() {
   const probe = createServer();
   try {
     await listen(probe, port);
@@ -75,8 +76,8 @@ async function requireFreePortSoNoOtherRunAnswersTheHealthCheck() {
 }
 
 requireDataOutsideRepository();
-refuseSettingsOfTheDockerRunToAvoidSeemingDataLoss();
-await requireFreePortSoNoOtherRunAnswersTheHealthCheck();
+rejectRemovedDockerSettings();
+await requireFreePort();
 
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 const keyFile = join(dir, 'dev-key.json');
@@ -120,7 +121,7 @@ server = spawn(process.execPath, ['src/main.ts'], {
     AUTH_AUDIENCE: audience,
     AUTH_ALLOW_ANY_AUDIENCE: '',
     AUTH_REQUIRED_SCOPE: 'mcp:access',
-    DATABASE_URL: databaseUrlOfThisRunOnly,
+    DATABASE_URL: localDatabaseUrl,
   },
 });
 server.on('exit', (code) => process.exit(code ?? (stopping ? 0 : 1)));

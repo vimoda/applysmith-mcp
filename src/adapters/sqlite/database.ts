@@ -3,16 +3,16 @@ import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const MIGRATIONS = new URL('../../../migrations/sqlite/', import.meta.url);
-const LOCK_WAIT_THAT_FREEZES_THE_PROCESS_MS = 2000;
+const BLOCKING_LOCK_WAIT_MS = 2000;
 const MAX_OPEN_ATTEMPTS = 100;
 
 export function openDatabase(file: string): DatabaseSync {
-  const path = asPlainFilePath(file);
-  createOwnerOnlyFile(path);
+  const absolutePath = resolve(file);
+  createOwnerOnlyFile(absolutePath);
   return retryWhileLocked(() => {
-    const db = new DatabaseSync(path);
+    const db = new DatabaseSync(absolutePath);
     try {
-      db.exec(`pragma busy_timeout = ${LOCK_WAIT_THAT_FREEZES_THE_PROCESS_MS}; pragma journal_mode = wal; pragma foreign_keys = on; pragma secure_delete = on`);
+      db.exec(`pragma busy_timeout = ${BLOCKING_LOCK_WAIT_MS}; pragma journal_mode = wal; pragma foreign_keys = on; pragma secure_delete = on`);
       migrate(db);
       return db;
     } catch (error) {
@@ -21,8 +21,6 @@ export function openDatabase(file: string): DatabaseSync {
     }
   });
 }
-
-const asPlainFilePath = (file: string) => resolve(file);
 
 function createOwnerOnlyFile(path: string): void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -80,7 +78,7 @@ export function transaction<T>(db: DatabaseSync, synchronousWork: () => T): T {
 
 const createAccountIfMissing = (db: DatabaseSync, subject: string) => db.prepare('insert into users (id) values (?) on conflict do nothing').run(subject);
 
-export function createAccountTransactions(db: DatabaseSync) {
+export function createSubjectTransactions(db: DatabaseSync) {
   return async <T>(subject: string, work: () => T): Promise<T> =>
     transaction(db, () => {
       rejectTextPostgresCannotStore(subject);

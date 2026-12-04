@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { afterAll, expect, test } from 'vitest';
 
@@ -16,7 +16,7 @@ const freePort = () => new Promise<number>((resolve) => {
 });
 const children: ChildProcess[] = [];
 
-const leftoverShellSettings = {
+const hostileShellSettings = {
   DATABASE_URL: 'postgres://nobody:x@127.0.0.1:1/elsewhere',
   AUTH_ALLOW_ANY_AUDIENCE: 'true',
   ALLOWED_HOSTS: 'example.invalid',
@@ -29,12 +29,12 @@ const env: Record<string, string | undefined> = {
   APPLYSMITH_LOCAL_DIR: dir,
   APPLYSMITH_LOCAL_PORT: String(await freePort()),
   APPLYSMITH_LOCAL_ISSUER_PORT: String(await freePort()),
-  ...leftoverShellSettings,
+  ...hostileShellSettings,
   ...unreachableDocker,
 };
 
-function launch(overrides: Record<string, string> = {}) {
-  const child = spawn(process.execPath, ['scripts/local.mjs'], { env: { ...env, ...overrides } });
+function launch(overrides: Record<string, string> = {}, cwd = process.cwd()) {
+  const child = spawn(process.execPath, [resolve('scripts/local.mjs')], { cwd, env: { ...env, ...overrides } });
   children.push(child);
   const run = { child, output: '', exited: new Promise<number | null>((resolve) => child.on('close', resolve)) };
   child.stdout.on('data', (chunk) => { run.output += chunk; });
@@ -120,6 +120,14 @@ test.each(['APPLYSMITH_LOCAL_DB_PORT', 'APPLYSMITH_LOCAL_NAME'])('the removed se
   expect(await run.exited).toBe(1);
   expect(run.output).toContain(`${name} is no longer used`);
   expect(run.output).toContain('APPLYSMITH_LOCAL_DATABASE_URL');
+});
+
+test('a relative database path means the same file for the check and for the server', async () => {
+  const run = launch({ APPLYSMITH_LOCAL_DATABASE_URL: 'sqlite:relative.db' }, dir);
+  await expect.poll(() => run.output, { timeout: 30_000 }).toContain('claude mcp add');
+  expect([existsSync(join(dir, 'relative.db')), existsSync('relative.db')]).toEqual([true, false]);
+  run.child.kill('SIGINT');
+  await run.exited;
 });
 
 test('a busy port fails without a connect command', async () => {

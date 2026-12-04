@@ -18,7 +18,7 @@ function requireAudienceUnlessWaived(audience: string | undefined, waiver: strin
   }
 }
 
-function requireSqliteToStayOnThisMachine(databaseUrl: string, host: string): void {
+function requireLocalSqlite(databaseUrl: string, host: string): void {
   if (!databaseUrl.startsWith(SQLITE_PREFIX)) return;
   const path = databaseUrl.slice(SQLITE_PREFIX.length);
   if (!path || path.startsWith(':') || path.startsWith('file:')) throw new Error('DATABASE_URL needs a file path after "sqlite:"');
@@ -49,7 +49,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   requireAudienceUnlessWaived(audience, env.AUTH_ALLOW_ANY_AUDIENCE);
   const host = env.HOST ?? '127.0.0.1';
   const databaseUrl = required('DATABASE_URL');
-  requireSqliteToStayOnThisMachine(databaseUrl, host);
+  requireLocalSqlite(databaseUrl, host);
   return {
     host,
     port,

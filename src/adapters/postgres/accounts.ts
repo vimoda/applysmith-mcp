@@ -1,10 +1,10 @@
 import type pg from 'pg';
-import { createAccountTransactions } from './as-user.ts';
+import { createSubjectTransactions } from './as-user.ts';
 import { reviewsOf } from './profiles.ts';
 import { type Account, type AccountExport, type AccountRepository, type Consent, needsRecord, POLICY_VERSION, type Role } from '../../domain/account.ts';
 
 export function createAccountRepository(pool: pg.Pool): AccountRepository {
-  const asUser = createAccountTransactions(pool);
+  const asUser = createSubjectTransactions(pool);
 
   async function consentsOf(client: pg.PoolClient, subject: string): Promise<Consent[]> {
     const { rows } = await client.query('select id, purpose, policy_version, granted, recorded_at from consents where user_id = $1 order by id', [subject]);

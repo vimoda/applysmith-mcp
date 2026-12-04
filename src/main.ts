@@ -35,7 +35,7 @@ server.listen(port, host, () => {
   if (!audience) console.error('warning: AUTH_ALLOW_ANY_AUDIENCE is set, tokens for any audience of this issuer are accepted');
 });
 
-function stopCleanlyOnSignalsThatAContainersFirstProcessWouldIgnore() {
+function stopOnContainerSignals() {
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     process.once(signal, () => {
       server.close(() => process.exit(0));
@@ -43,4 +43,4 @@ function stopCleanlyOnSignalsThatAContainersFirstProcessWouldIgnore() {
     });
   }
 }
-stopCleanlyOnSignalsThatAContainersFirstProcessWouldIgnore();
+stopOnContainerSignals();

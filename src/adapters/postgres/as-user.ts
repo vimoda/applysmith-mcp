@@ -22,7 +22,7 @@ async function bindSubjectAndCreateAccount(client: pg.PoolClient, subject: strin
   await client.query('insert into users (id) values ($1) on conflict do nothing', [subject]);
 }
 
-export function createAccountTransactions(pool: pg.Pool) {
+export function createSubjectTransactions(pool: pg.Pool) {
   return async function asUser<T>(subject: string, work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
     const client = await pool.connect();
     const connection = trackBrokenConnection(client);

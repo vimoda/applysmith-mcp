@@ -1,4 +1,4 @@
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, connect } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { createTokenVerifier } from '../src/adapters/token-verifier.ts';
@@ -43,6 +43,29 @@ test.each([
   expect(response.status).toBe(status);
   expect(response.text.length).toBeLessThan(300);
 });
+
+async function sendOversized(framing: 'content-length' | 'chunked') {
+  const body = 'a'.repeat(6_100_000);
+  const length = framing === 'chunked' ? 'transfer-encoding: chunked' : `content-length: ${body.length}`;
+  const payload = framing === 'chunked' ? `${body.length.toString(16)}\r\n${body}\r\n0\r\n\r\n` : body;
+  const head = `POST /mcp HTTP/1.1\r\nhost: 127.0.0.1\r\nauthorization: Bearer ${await issuer.token()}\r\n${length}\r\n\r\n`;
+  return new Promise<string>((resolve) => {
+    let answer = '';
+    const socket = connect(Number(new URL(url).port), '127.0.0.1', () => socket.write(head + payload));
+    socket.on('data', (chunk) => { answer += chunk; });
+    socket.on('error', (error) => { answer += `\n${error.message}`; });
+    socket.on('close', () => resolve(answer));
+  });
+}
+
+test.each(['content-length', 'chunked'] as const)('a client still sending an oversized %s body receives the refusal without a reset', async (framing) => {
+  for (let round = 0; round < 15; round++) {
+    const answer = await sendOversized(framing);
+    expect(answer).toContain('HTTP/1.1 413');
+    expect(answer).toContain('larger than');
+    expect(answer).not.toMatch(/ECONNRESET|EPIPE/);
+  }
+}, 30_000);
 
 test('a large but ordinary request still works', async () => {
   expect((await post(JSON.stringify(ping(1, { steps: 1, note: 'a'.repeat(1_200_000), list: Array(200).fill('x') })))).status).toBe(200);

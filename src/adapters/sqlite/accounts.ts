@@ -1,10 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { type Account, type AccountRepository, type Consent, needsRecord, POLICY_VERSION, type Purpose, type Role } from '../../domain/account.ts';
-import { createAccountTransactions } from './database.ts';
+import { createSubjectTransactions } from './database.ts';
 import { reviewsOf } from './profiles.ts';
 
 export function createAccountRepository(db: DatabaseSync): AccountRepository {
-  const asUser = createAccountTransactions(db);
+  const asUser = createSubjectTransactions(db);
 
   const consentsOf = (subject: string): Consent[] =>
     db

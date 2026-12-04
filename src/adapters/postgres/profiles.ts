@@ -1,6 +1,6 @@
 import type pg from 'pg';
 import { ConsentRequired, NoProfile, type ProfileRepository, type Review, type StoredProfile } from '../../domain/profile.ts';
-import { createAccountTransactions } from './as-user.ts';
+import { createSubjectTransactions } from './as-user.ts';
 
 const toStored = (row: pg.QueryResultRow): StoredProfile => ({ profile: row.data, visibility: row.visibility, updatedAt: row.updated_at.toISOString() });
 const toReview = (row: pg.QueryResultRow): Review => ({ rubricVersion: row.rubric_version, proposals: row.proposals, createdAt: row.created_at.toISOString() });
@@ -23,7 +23,7 @@ async function trimReviewsWhileHoldingConsentLock(client: pg.PoolClient, subject
 }
 
 export function createProfileRepository(pool: pg.Pool): ProfileRepository {
-  const asUser = createAccountTransactions(pool);
+  const asUser = createSubjectTransactions(pool);
 
   const namingConsentRefusal = <T>(work: Promise<T>) =>
     work.catch((error: Error) => {

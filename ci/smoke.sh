@@ -46,7 +46,7 @@ for (const [name, path, init, expected] of checks) {
 JS
 }
 
-check_application_role_can_query_the_migrated_schema() {
+check_database() {
   rows=$(docker compose exec -T -e PGPASSWORD="$APP_DB_PASSWORD" postgres \
     psql -h 127.0.0.1 -U applysmith_app -d applysmith -tAc 'select count(*) from profiles')
   [ "$rows" = 0 ] || { echo "unexpected profiles: $rows"; exit 1; }
@@ -54,4 +54,4 @@ check_application_role_can_query_the_migrated_schema() {
 }
 
 check_as_the_reverse_proxy
-check_application_role_can_query_the_migrated_schema
+check_database

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
 import { ConsentRequired, NoProfile, type ProfileRepository, type Review, type StoredProfile } from '../../domain/profile.ts';
-import { rejectTextPostgresCannotStore, createAccountTransactions } from './database.ts';
+import { rejectTextPostgresCannotStore, createSubjectTransactions } from './database.ts';
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -15,7 +15,7 @@ const KEPT_REVIEWS = 20;
 const OWN_SELF_PROFILE = "owner_user_id = ? and kind = 'self'";
 
 export function createProfileRepository(db: DatabaseSync): ProfileRepository {
-  const asUser = createAccountTransactions(db);
+  const asUser = createSubjectTransactions(db);
 
   const namingConsentRefusal = <T>(work: Promise<T>) =>
     work.catch((error: Error) => {

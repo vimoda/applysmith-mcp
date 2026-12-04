@@ -5,7 +5,7 @@ Run the MCP locally with SQLite and no Docker; keep PostgreSQL for servers.
 ## Done
 T1-T4 of `odd/tasks/sqlite-local.md`, independent verification and native review (approved after one correction).
 ## Next
-Push `feat/sqlite-local` and open a new pull request (#3 merged without this work). The maintainer decides the merge. Follow-ups are at the end of the plan's log.
+Verify and review the last fixes, push `feat/sqlite-local`, open a new pull request (#3 merged without this work). The maintainer decides the merge.
 ## Decisions
 SQLite only on loopback because it has no row-level security. MySQL and PGlite were rejected.
 ## Gotchas

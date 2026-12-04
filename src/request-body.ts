@@ -26,7 +26,7 @@ async function readLimitedBody(req: IncomingMessage): Promise<string> {
   if (Number(req.headers['content-length']) > MAX_BYTES) throw tooLarge();
   const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of req) {
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += (chunk as Buffer).length;
     if (size > MAX_BYTES) throw tooLarge();
     chunks.push(chunk as Buffer);
