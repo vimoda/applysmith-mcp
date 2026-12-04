@@ -1,0 +1,52 @@
+# applysmith behind a reverse proxy. No ports are published: only the proxy network reaches the app,
+# and only the app reaches the database.
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: applysmith
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    networks: [private]
+    healthcheck:
+      # Over TCP: the temporary server used during first initialization listens on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "applysmith"]
+      interval: 2s
+      retries: 30
+
+  migrate:
+    build: .
+    command: ["node", "src/migrate-main.ts"]
+    environment:
+      MIGRATION_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/applysmith
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD}
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [private]
+
+  applysmith:
+    build: .
+    restart: unless-stopped
+    environment:
+      AUTH_ISSUER: ${AUTH_ISSUER:?set AUTH_ISSUER}
+      AUTH_JWKS_URL: ${AUTH_JWKS_URL:-}
+      AUTH_REQUIRED_SCOPE: ${AUTH_REQUIRED_SCOPE:-mcp:access}
+      AUTH_AUDIENCE: ${AUTH_AUDIENCE:-}
+      AUTH_ALLOW_ANY_AUDIENCE: ${AUTH_ALLOW_ANY_AUDIENCE:-}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-applysmith,127.0.0.1,localhost}
+      # URL-safe passwords only (for example `openssl rand -hex 24`).
+      DATABASE_URL: postgres://applysmith_app:${APP_DB_PASSWORD}@postgres:5432/applysmith
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    networks: [private, proxy]
+
+networks:
+  private:
+    internal: true
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:-mcp-gateway}
+
+volumes:
+  postgres-data:

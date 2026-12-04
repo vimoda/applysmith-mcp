@@ -1,0 +1,72 @@
+# applysmith-mcp
+
+A remote, multi-user [MCP](https://modelcontextprotocol.io) server for job seekers and recruiters,
+served over Streamable HTTP with SSE progress.
+
+> **Early stage. Not ready for production.** There is no privacy notice yet, and the LinkedIn export
+> column names are assumptions that have not been checked against a real export.
+
+## What works today
+
+| Tool | What it does |
+|---|---|
+| `account_get`, `account_set_roles` | your account and roles (`candidate`, `recruiter`) |
+| `account_consent` | grant or revoke `profile_storage`; granting again needs `replaces` |
+| `account_export`, `account_delete` | export or delete everything stored about you |
+| `profile_get`, `profile_save`, `profile_delete` | one private profile (a subset of JSON Resume); saving needs consent |
+| `profile_import_csv` | preview of LinkedIn export CSVs and differences; stores nothing |
+| `profile_review` | profile, rubric and factual findings; the client model writes the review |
+| `profile_review_save`, `profile_review_get` | stored proposals (latest 20 reviews) next to the current profile |
+| `account_ping` | connectivity and progress streaming |
+
+Planned: job search and matching, tailored resumes, public profiles and recruiter features.
+
+## Privacy by design
+
+- Everything is private by default, and PostgreSQL row-level security isolates each user.
+- Photo, age, gender, marital status and nationality are not part of the profile model.
+- The server calls no language model and receives no images.
+- It does not scrape LinkedIn: you paste your own data export or screenshots in your chat client.
+
+## Develop
+
+Needs Node 26 and Docker.
+
+```
+npm install
+npm test          # starts a throwaway PostgreSQL container
+npm run typecheck
+```
+
+`npm run dev` needs `AUTH_ISSUER`, `AUTH_AUDIENCE` and `DATABASE_URL`. Migrations run with `node src/migrate-main.ts`
+using `MIGRATION_DATABASE_URL` (database owner) and `APP_DB_PASSWORD`.
+
+## Configuration
+
+| Variable | Default |
+|---|---|
+| `AUTH_ISSUER` | required: your OAuth/OIDC issuer, signing with RS256 |
+| `AUTH_JWKS_URL` | `{AUTH_ISSUER}/.well-known/jwks.json` |
+| `AUTH_REQUIRED_SCOPE` | `mcp:access` |
+| `AUTH_AUDIENCE` | required: the audience your issuer puts in tokens for this server |
+| `AUTH_ALLOW_ANY_AUDIENCE` | `true` skips the audience requirement. Only for issuers that cannot set one |
+| `DATABASE_URL` | required; must use the `applysmith_app` role, or row-level security does not apply |
+| `ALLOWED_HOSTS` | `127.0.0.1,localhost` |
+| `HOST`, `PORT` | `127.0.0.1`, `8000` |
+
+## Run with Docker Compose
+
+Set `AUTH_ISSUER`, `AUTH_AUDIENCE`, `POSTGRES_PASSWORD` and `APP_DB_PASSWORD` (URL-safe values), create the network your
+reverse proxy uses (`PROXY_NETWORK`, default `mcp-gateway`), then run `docker compose up -d --build`.
+The proxy should terminate TLS, forward to `http://applysmith:8000` and not buffer responses.
+
+Every `/mcp` request needs a Bearer token. Requests are limited to 6 MB, lists to 200 items, and
+JSON-RPC batches are refused. Browser origins other than `https://claude.ai` get 403.
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for known limitations and how to report a vulnerability.
+
+## License
+
+MIT
