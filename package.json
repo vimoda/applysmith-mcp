@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx src/main.ts",
+    "local": "node scripts/local.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
