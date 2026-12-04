@@ -36,6 +36,7 @@ Needs Node 26 and Docker.
 npm install
 npm test          # starts a throwaway PostgreSQL container
 npm run typecheck
+./ci/smoke.sh     # starts the Compose stack with throwaway values and checks it
 ```
 
 `npm run dev` needs `AUTH_ISSUER`, `AUTH_AUDIENCE` and `DATABASE_URL`. Migrations run with `node src/migrate-main.ts`
