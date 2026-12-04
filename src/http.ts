@@ -14,6 +14,18 @@ export interface HttpDependencies extends Repositories {
   allowedHosts: string[];
 }
 
+function refuseWithoutReadingTheRest(req: IncomingMessage, res: ServerResponse, refusal: Refused): void {
+  res.writeHead(refusal.status, { 'content-type': 'application/json', connection: 'close' });
+  res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: refusal.message } }));
+  req.resume();
+}
+
+function isTrustedCaller({ origin, host }: IncomingMessage['headers'], allowedHosts: string[]): boolean {
+  const name = hostName(host);
+  const hostStopsDnsRebinding = name !== undefined && allowedHosts.includes(name);
+  return hostStopsDnsRebinding && (origin === undefined || ALLOWED_ORIGINS.has(origin));
+}
+
 export function createHttpServer({ verify, allowedHosts, ...repositories }: HttpDependencies): Server {
   const log = (error: Error) => console.error(`mcp error: ${oneLine(error.message)}`);
   const mcp = toNodeHandler(createMcpHandler(({ authInfo }) => createMcpServer(repositories, authInfo?.extra?.subject as string | undefined), { responseMode: 'sse', onerror: log }), { onerror: log });
@@ -38,20 +50,14 @@ export function createHttpServer({ verify, allowedHosts, ...repositories }: Http
       if (req.method === 'POST') message = await readMessage(req);
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
-      // Close: the rest of a refused body is not worth reading.
-      res.writeHead(error.status, { 'content-type': 'application/json', connection: 'close' });
-      res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: error.message } }));
-      req.resume();
+      refuseWithoutReadingTheRest(req, res, error);
       return;
     }
     await mcp(Object.assign(req, { auth }), res, message);
   }
 
   return createServer((req, res) => {
-    const { origin, host } = req.headers;
-    const name = hostName(host);
-    // Host stops DNS rebinding; Origin is required by the MCP spec.
-    if (!name || !allowedHosts.includes(name) || (origin !== undefined && !ALLOWED_ORIGINS.has(origin))) {
+    if (!isTrustedCaller(req.headers, allowedHosts)) {
       res.writeHead(403).end();
       return;
     }

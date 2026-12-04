@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Starts the Compose stack with throwaway values and checks it from the proxy network.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -20,8 +19,8 @@ trap cleanup EXIT
 docker network create "$PROXY_NETWORK" >/dev/null
 docker compose up -d --build
 
-# Plays the part of the reverse proxy: the app publishes no ports.
-docker run --rm -i --network "$PROXY_NETWORK" node:26-alpine node --input-type=module - <<'JS'
+check_as_the_reverse_proxy() {
+  docker run --rm -i --network "$PROXY_NETWORK" node:26-alpine node --input-type=module - <<'JS'
 const base = 'http://applysmith:8000';
 for (let attempt = 1; ; attempt++) {
   try {
@@ -45,10 +44,14 @@ for (const [name, path, init, expected] of checks) {
   if (status !== expected) throw new Error(`${name}: expected ${expected}, got ${status}`);
 }
 JS
+}
 
-# The migrations created the schema and the application role can log in and query it.
-# Row-level security itself is covered by the test suite.
-rows=$(docker compose exec -T -e PGPASSWORD="$APP_DB_PASSWORD" postgres \
-  psql -h 127.0.0.1 -U applysmith_app -d applysmith -tAc 'select count(*) from profiles')
-[ "$rows" = 0 ] || { echo "unexpected profiles: $rows"; exit 1; }
-echo "database: ok"
+check_application_role_can_query_the_migrated_schema() {
+  rows=$(docker compose exec -T -e PGPASSWORD="$APP_DB_PASSWORD" postgres \
+    psql -h 127.0.0.1 -U applysmith_app -d applysmith -tAc 'select count(*) from profiles')
+  [ "$rows" = 0 ] || { echo "unexpected profiles: $rows"; exit 1; }
+  echo "database: ok"
+}
+
+check_as_the_reverse_proxy
+check_application_role_can_query_the_migrated_schema

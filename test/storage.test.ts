@@ -104,8 +104,7 @@ test('deleting the account removes everything of that account', async () => {
   expect([after.consents, after.profiles, after.reviews]).toEqual([[], [], []]);
 });
 
-describe.runIf(sqlite)('the SQLite file', () => {
-  // Raw SQL on purpose: these rules must hold even if application code forgets a check.
+describe.runIf(sqlite)('the SQLite file, also against raw SQL that bypasses the application', () => {
   const raw = () => {
     const db = new DatabaseSync(storage.path!);
     db.exec('pragma foreign_keys = on');

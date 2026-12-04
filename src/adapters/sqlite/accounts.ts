@@ -1,11 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { type Account, type AccountRepository, type Consent, needsRecord, POLICY_VERSION, type Purpose, type Role } from '../../domain/account.ts';
-import { userTransactions } from './database.ts';
+import { createAccountTransactions } from './database.ts';
 import { reviewsOf } from './profiles.ts';
 
-// No row-level security here: every statement names the owner.
 export function createAccountRepository(db: DatabaseSync): AccountRepository {
-  const asUser = userTransactions(db);
+  const asUser = createAccountTransactions(db);
 
   const consentsOf = (subject: string): Consent[] =>
     db

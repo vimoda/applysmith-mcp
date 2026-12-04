@@ -1,8 +1,7 @@
 import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
 import { oneLine } from '../log.ts';
 
-// Failures that say something about the token. Anything else means we could not check it.
-const TOKEN_FAULTS = [
+const FAULTS_OF_THE_TOKEN_ITSELF = [
   errors.JWTExpired,
   errors.JWTClaimValidationFailed,
   errors.JWTInvalid,
@@ -20,7 +19,6 @@ export interface AuthConfig {
   issuer: string;
   jwksUrl: string;
   scope: string;
-  /** When set, the token must be issued for it. */
   audience?: string;
 }
 
@@ -31,10 +29,6 @@ export interface Identity {
 
 export type VerifyToken = (authorization: string | undefined) => Promise<Identity | null>;
 
-/**
- * The server checks every token itself instead of trusting the network in front of it.
- * Resolves to null for a bad token and throws KeysUnavailable when it cannot be checked.
- */
 export function createTokenVerifier({ issuer, jwksUrl, scope, audience }: AuthConfig): VerifyToken {
   const keys = createRemoteJWKSet(new URL(jwksUrl));
 
@@ -49,7 +43,7 @@ export function createTokenVerifier({ issuer, jwksUrl, scope, audience }: AuthCo
       return { subject: payload.sub, scopes };
     } catch (error) {
       const { message } = error as Error;
-      if (!TOKEN_FAULTS.some((fault) => error instanceof fault)) throw new KeysUnavailable(`signing keys unavailable: ${message}`);
+      if (!FAULTS_OF_THE_TOKEN_ITSELF.some((fault) => error instanceof fault)) throw new KeysUnavailable(`signing keys unavailable: ${message}`);
       console.error(`token rejected: ${oneLine(message)}`);
       return null;
     }

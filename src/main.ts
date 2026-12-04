@@ -35,10 +35,12 @@ server.listen(port, host, () => {
   if (!audience) console.error('warning: AUTH_ALLOW_ANY_AUDIENCE is set, tokens for any audience of this issuer are accepted');
 });
 
-// As PID 1 in a container, Node ignores these signals unless handled.
-for (const signal of ['SIGTERM', 'SIGINT'] as const) {
-  process.once(signal, () => {
-    server.close(() => process.exit(0));
-    server.closeAllConnections();
-  });
+function stopCleanlyOnSignalsThatAContainersFirstProcessWouldIgnore() {
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+    process.once(signal, () => {
+      server.close(() => process.exit(0));
+      server.closeAllConnections();
+    });
+  }
 }
+stopCleanlyOnSignalsThatAContainersFirstProcessWouldIgnore();

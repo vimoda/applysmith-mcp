@@ -6,7 +6,6 @@ import { createHttpServer } from '../src/http.ts';
 import { ISSUER, startIssuer } from './support/auth.ts';
 import { openTestStorage } from './support/storage.ts';
 
-// The account tools as a client sees them, on whichever storage the project runs.
 const issuer = await startIssuer();
 const storage = openTestStorage();
 const server = createHttpServer({

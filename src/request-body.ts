@@ -1,9 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 
-// Room for large legitimate calls, such as a long non-Latin profile sent as \u escapes. A profile
-// with every field at its maximum fits only when sent as UTF-8.
 const MAX_BYTES = 6_000_000;
-// Repeated in every progress notification, so a long one multiplies the response.
 const MAX_PROGRESS_TOKEN = 200;
 const MAX_ARRAY = 200;
 const MAX_VALUES = 10_000;
@@ -16,11 +13,15 @@ export class Refused extends Error {
   }
 }
 
-/**
- * Bound what reaches schema validation and the tools. Validators report every bad item, and a
- * JSON-RPC batch multiplies responses, so one small request could otherwise cost gigabytes.
- */
 export async function readMessage(req: IncomingMessage): Promise<unknown> {
+  const message = parseJson(await readLimitedBody(req));
+  if (Array.isArray(message)) throw new Refused(400, 'Batch requests are not supported.');
+  limitProgressToken(message);
+  limitValues(message);
+  return message;
+}
+
+async function readLimitedBody(req: IncomingMessage): Promise<string> {
   const tooLarge = () => new Refused(413, `The request is larger than ${MAX_BYTES} bytes.`);
   if (Number(req.headers['content-length']) > MAX_BYTES) throw tooLarge();
   const chunks: Buffer[] = [];
@@ -30,19 +31,25 @@ export async function readMessage(req: IncomingMessage): Promise<unknown> {
     if (size > MAX_BYTES) throw tooLarge();
     chunks.push(chunk as Buffer);
   }
+  return Buffer.concat(chunks).toString('utf8');
+}
 
-  let message: unknown;
+function parseJson(body: string): unknown {
   try {
-    message = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return JSON.parse(body);
   } catch {
     throw new Refused(400, 'The request is not valid JSON.');
   }
-  if (Array.isArray(message)) throw new Refused(400, 'Batch requests are not supported.');
+}
+
+function limitProgressToken(message: unknown): void {
   const token = (message as any)?.params?._meta?.progressToken;
   if (typeof token === 'string' && token.length > MAX_PROGRESS_TOKEN) {
     throw new Refused(400, `The progress token is limited to ${MAX_PROGRESS_TOKEN} characters.`);
   }
+}
 
+function limitValues(message: unknown): void {
   const pending: unknown[] = [message];
   let values = 0;
   while (pending.length) {
@@ -54,5 +61,4 @@ export async function readMessage(req: IncomingMessage): Promise<unknown> {
     if (values > MAX_VALUES) throw new Refused(400, `The request holds more than ${MAX_VALUES} values.`);
     for (const child of children) pending.push(child);
   }
-  return message;
 }

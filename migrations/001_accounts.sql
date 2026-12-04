@@ -1,4 +1,3 @@
--- Runs as the owner. The application connects as applysmith_app, which row-level security binds.
 do $$ begin
   if not exists (select from pg_roles where rolname = 'applysmith_app') then
     create role applysmith_app login nosuperuser nobypassrls;
@@ -35,11 +34,9 @@ create table profiles (
 create index on profiles (owner_user_id);
 create index on consents (user_id);
 
--- Serializes everything that depends on one user's consent until the transaction ends.
 create function lock_consent(owner text) returns void language sql volatile set search_path = public, pg_temp
   as $$ select pg_advisory_xact_lock(hashtextextended('applysmith:consent:' || coalesce(owner, ''), 0)) $$;
 
--- Taken before any profile row is locked, so a writer and a revocation cannot deadlock.
 create function lock_own_consent() returns trigger language plpgsql set search_path = public, pg_temp as $$
 begin
   perform lock_consent(current_user_id());
@@ -64,7 +61,6 @@ begin
     if new.kind <> old.kind or new.owner_user_id <> old.owner_user_id then
       raise exception 'a profile cannot change its kind or owner';
     end if;
-    -- Making a profile private stays possible without consent.
     if new.data = old.data and (new.visibility = old.visibility or new.visibility = 'private') then
       return new;
     end if;
@@ -100,5 +96,4 @@ create policy remove_own_profiles on profiles for delete using (owner_user_id = 
 
 grant select, insert, update, delete on users, profiles to applysmith_app;
 grant select on consents to applysmith_app;
--- id and recorded_at are always assigned by the database.
 grant insert (user_id, purpose, policy_version, granted) on consents to applysmith_app;

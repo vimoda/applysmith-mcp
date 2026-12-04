@@ -16,18 +16,21 @@ const freePort = () => new Promise<number>((resolve) => {
 });
 const children: ChildProcess[] = [];
 
+const leftoverShellSettings = {
+  DATABASE_URL: 'postgres://nobody:x@127.0.0.1:1/elsewhere',
+  AUTH_ALLOW_ANY_AUDIENCE: 'true',
+  ALLOWED_HOSTS: 'example.invalid',
+  HOST: '0.0.0.0',
+};
+const unreachableDocker = { DOCKER_HOST: 'unix:///nonexistent' };
+
 const env: Record<string, string | undefined> = {
   ...process.env,
   APPLYSMITH_LOCAL_DIR: dir,
   APPLYSMITH_LOCAL_PORT: String(await freePort()),
   APPLYSMITH_LOCAL_ISSUER_PORT: String(await freePort()),
-  // Settings left in the shell must not leak into the local run.
-  DATABASE_URL: 'postgres://nobody:x@127.0.0.1:1/elsewhere',
-  AUTH_ALLOW_ANY_AUDIENCE: 'true',
-  ALLOWED_HOSTS: 'example.invalid',
-  HOST: '0.0.0.0',
-  // No Docker anywhere near this run.
-  DOCKER_HOST: 'unix:///nonexistent',
+  ...leftoverShellSettings,
+  ...unreachableDocker,
 };
 
 function launch(overrides: Record<string, string> = {}) {
@@ -39,13 +42,16 @@ function launch(overrides: Record<string, string> = {}) {
   return run;
 }
 
-afterAll(async () => {
-  // A failing assertion must not leave a run alive.
+async function killLeftoverRuns() {
   for (const child of children.filter((c) => c.exitCode === null && c.signalCode === null)) {
     const exited = new Promise((resolve) => child.on('exit', resolve));
     child.kill('SIGTERM');
     await exited;
   }
+}
+
+afterAll(async () => {
+  await killLeftoverRuns();
   rmSync(dir, { recursive: true, force: true });
 });
 

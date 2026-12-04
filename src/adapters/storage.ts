@@ -15,7 +15,6 @@ export interface Storage {
   close(): Promise<void>;
 }
 
-/** `sqlite:<file>` for local use; anything else is a PostgreSQL connection string. */
 export function openStorage(databaseUrl: string): Storage {
   if (databaseUrl.startsWith(SQLITE_PREFIX)) {
     const db = openDatabase(databaseUrl.slice(SQLITE_PREFIX.length));

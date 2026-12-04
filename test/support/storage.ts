@@ -6,7 +6,6 @@ import { openStorage } from '../../src/adapters/storage.ts';
 
 export const sqlite = process.env.TEST_STORAGE === 'sqlite';
 
-/** The storage of the running test project, behind the same ports the server uses. */
 export function openTestStorage() {
   if (!sqlite) return { ...openStorage(inject('appUrl')), path: undefined };
   const dir = mkdtempSync(join(tmpdir(), 'applysmith-sqlite-'));

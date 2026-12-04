@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
 import { ConsentRequired, NoProfile, type ProfileRepository, type Review, type StoredProfile } from '../../domain/profile.ts';
-import { requireStorable, userTransactions } from './database.ts';
+import { rejectTextPostgresCannotStore, createAccountTransactions } from './database.ts';
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -12,14 +12,12 @@ export const reviewsOf = (db: DatabaseSync, subject: string): Review[] =>
   db.prepare('select rubric_version, proposals, created_at from profile_reviews where owner_user_id = ? order by id').all(subject).map(toReview);
 
 const KEPT_REVIEWS = 20;
-// No row-level security here: every statement names the owner.
-const OWN = "owner_user_id = ? and kind = 'self'";
+const OWN_SELF_PROFILE = "owner_user_id = ? and kind = 'self'";
 
 export function createProfileRepository(db: DatabaseSync): ProfileRepository {
-  const asUser = userTransactions(db);
+  const asUser = createAccountTransactions(db);
 
-  /** The database is what enforces consent; this only names its refusal. */
-  const consented = <T>(work: Promise<T>) =>
+  const namingConsentRefusal = <T>(work: Promise<T>) =>
     work.catch((error: Error) => {
       throw error.message.includes('consent is required') ? new ConsentRequired() : error;
     });
@@ -27,14 +25,14 @@ export function createProfileRepository(db: DatabaseSync): ProfileRepository {
   return {
     get: (subject) =>
       asUser(subject, () => {
-        const row = db.prepare(`select data, visibility, updated_at from profiles where ${OWN}`).get(subject);
+        const row = db.prepare(`select data, visibility, updated_at from profiles where ${OWN_SELF_PROFILE}`).get(subject);
         return row ? toStored(row) : null;
       }),
 
     save: (subject, profile) =>
-      consented(
+      namingConsentRefusal(
         asUser(subject, () => {
-          requireStorable(profile);
+          rejectTextPostgresCannotStore(profile);
           return toStored(
             db
               .prepare(
@@ -48,16 +46,16 @@ export function createProfileRepository(db: DatabaseSync): ProfileRepository {
         }),
       ),
 
-    delete: (subject) => asUser(subject, () => Number(db.prepare(`delete from profiles where ${OWN}`).run(subject).changes) > 0),
+    delete: (subject) => asUser(subject, () => Number(db.prepare(`delete from profiles where ${OWN_SELF_PROFILE}`).run(subject).changes) > 0),
 
     saveReview: (subject, rubricVersion, proposals) =>
-      consented(
+      namingConsentRefusal(
         asUser(subject, () => {
-          requireStorable([rubricVersion, proposals]);
+          rejectTextPostgresCannotStore([rubricVersion, proposals]);
           const row = db
             .prepare(
               `insert into profile_reviews (owner_user_id, profile_id, rubric_version, proposals)
-               select owner_user_id, id, ?, ? from profiles where ${OWN}
+               select owner_user_id, id, ?, ? from profiles where ${OWN_SELF_PROFILE}
                returning rubric_version, proposals, created_at`,
             )
             .get(rubricVersion, JSON.stringify(proposals), subject);

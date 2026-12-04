@@ -1,2 +1,4 @@
-/** Error text can carry client input: keep it on one short line so it cannot forge log entries. */
-export const oneLine = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').slice(0, 300);
+const CHARACTERS_THAT_COULD_FORGE_A_LOG_LINE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
+const MAX_LOGGED_CHARACTERS = 300;
+
+export const oneLine = (text: string) => text.replace(CHARACTERS_THAT_COULD_FORGE_A_LOG_LINE, ' ').slice(0, MAX_LOGGED_CHARACTERS);

@@ -1,5 +1,3 @@
-// Local development only: a throwaway token issuer and the server, bound to 127.0.0.1, with the
-// data in a SQLite file. Never use it to serve other people.
 import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -14,8 +12,7 @@ const dir = resolve(settings.APPLYSMITH_LOCAL_DIR || join(homedir(), '.applysmit
 const port = settings.APPLYSMITH_LOCAL_PORT || '8123';
 const issuerPort = settings.APPLYSMITH_LOCAL_ISSUER_PORT || '8124';
 const user = settings.APPLYSMITH_LOCAL_USER || 'local-user';
-// Only a URL meant for this run: a DATABASE_URL left in the shell may belong to something else.
-const databaseUrl = settings.APPLYSMITH_LOCAL_DATABASE_URL || `sqlite:${join(dir, 'applysmith.db')}`;
+const databaseUrlOfThisRunOnly = settings.APPLYSMITH_LOCAL_DATABASE_URL || `sqlite:${join(dir, 'applysmith.db')}`;
 const issuer = 'https://local.issuer.invalid';
 const audience = 'applysmith-local';
 
@@ -33,8 +30,8 @@ function fail(message) {
   console.error(`applysmith local run failed: ${message}`);
   process.exit(1);
 }
-/** Keys and tokens stay outside the repository, readable by their owner only. */
-function writeSecret(path, text) {
+
+function writeOwnerOnlySecret(path, text) {
   writeFileSync(path, text, { mode: 0o600 });
   chmodSync(path, 0o600);
 }
@@ -43,7 +40,6 @@ const listen = (httpServer, onPort) => new Promise((done, failed) => {
 });
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
-/** Compares folders by identity, so links and other spellings of the repository are recognised. */
 function insideRepository(path) {
   const repository = statSync(root);
   let current = resolve(path);
@@ -54,30 +50,39 @@ function insideRepository(path) {
     if (current === dirname(current)) return false;
   }
 }
-if (insideRepository(dir)) fail(`APPLYSMITH_LOCAL_DIR must be outside the repository, got ${dir}`);
-if (databaseUrl.startsWith('sqlite:') && insideRepository(databaseUrl.slice('sqlite:'.length))) {
-  fail('the SQLite file holds personal data: it must be outside the repository');
+
+function requireDataOutsideRepository() {
+  if (insideRepository(dir)) fail(`APPLYSMITH_LOCAL_DIR must be outside the repository, got ${dir}`);
+  if (databaseUrlOfThisRunOnly.startsWith('sqlite:') && insideRepository(databaseUrlOfThisRunOnly.slice('sqlite:'.length))) {
+    fail('the SQLite file holds personal data: it must be outside the repository');
+  }
 }
 
-// The earlier Docker-based run kept its data elsewhere: starting an empty database would look like data loss.
-for (const name of ['APPLYSMITH_LOCAL_DB_PORT', 'APPLYSMITH_LOCAL_NAME']) {
-  if (settings[name]) fail(`${name} is no longer used: the local run keeps data in SQLite. Unset it, or point APPLYSMITH_LOCAL_DATABASE_URL at your PostgreSQL.`);
+function refuseSettingsOfTheDockerRunToAvoidSeemingDataLoss() {
+  for (const name of ['APPLYSMITH_LOCAL_DB_PORT', 'APPLYSMITH_LOCAL_NAME']) {
+    if (settings[name]) fail(`${name} is no longer used: the local run keeps data in SQLite. Unset it, or point APPLYSMITH_LOCAL_DATABASE_URL at your PostgreSQL.`);
+  }
 }
 
-// A busy port means another run: the health check below must not answer for it.
-const probe = createServer();
-try {
-  await listen(probe, port);
-} catch (error) {
-  fail(`port ${port} is not available, set APPLYSMITH_LOCAL_PORT to another one: ${error.message}`);
+async function requireFreePortSoNoOtherRunAnswersTheHealthCheck() {
+  const probe = createServer();
+  try {
+    await listen(probe, port);
+  } catch (error) {
+    fail(`port ${port} is not available, set APPLYSMITH_LOCAL_PORT to another one: ${error.message}`);
+  }
+  await new Promise((done) => probe.close(done));
 }
-await new Promise((done) => probe.close(done));
+
+requireDataOutsideRepository();
+refuseSettingsOfTheDockerRunToAvoidSeemingDataLoss();
+await requireFreePortSoNoOtherRunAnswersTheHealthCheck();
 
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 const keyFile = join(dir, 'dev-key.json');
 if (!existsSync(keyFile)) {
   const { privateKey } = await generateKeyPair('RS256', { extractable: true });
-  writeSecret(keyFile, JSON.stringify(await exportJWK(privateKey)));
+  writeOwnerOnlySecret(keyFile, JSON.stringify(await exportJWK(privateKey)));
 }
 let key;
 try {
@@ -100,7 +105,7 @@ const token = await new SignJWT({ scope: 'mcp:access' })
   .setSubject(user)
   .setExpirationTime('30d')
   .sign(await importJWK(key, 'RS256'));
-writeSecret(tokenFile, token);
+writeOwnerOnlySecret(tokenFile, token);
 
 server = spawn(process.execPath, ['src/main.ts'], {
   cwd: root,
@@ -115,7 +120,7 @@ server = spawn(process.execPath, ['src/main.ts'], {
     AUTH_AUDIENCE: audience,
     AUTH_ALLOW_ANY_AUDIENCE: '',
     AUTH_REQUIRED_SCOPE: 'mcp:access',
-    DATABASE_URL: databaseUrl,
+    DATABASE_URL: databaseUrlOfThisRunOnly,
   },
 });
 server.on('exit', (code) => process.exit(code ?? (stopping ? 0 : 1)));

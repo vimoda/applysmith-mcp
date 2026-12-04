@@ -3,19 +3,16 @@ import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const MIGRATIONS = new URL('../../../migrations/sqlite/', import.meta.url);
+const LOCK_WAIT_THAT_FREEZES_THE_PROCESS_MS = 2000;
+const MAX_OPEN_ATTEMPTS = 100;
 
-/** Open (and create or upgrade) the database file. It holds personal data: only its owner may read it. */
 export function openDatabase(file: string): DatabaseSync {
-  // Absolute, so SQLite never reads it as a "file:" URI with a different name and permissions.
-  const path = resolve(file);
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  closeSync(openSync(path, 'a', 0o600));
-  chmodSync(path, 0o600);
-  return whenFree(() => {
+  const path = asPlainFilePath(file);
+  createOwnerOnlyFile(path);
+  return retryWhileLocked(() => {
     const db = new DatabaseSync(path);
     try {
-      // A short wait: the driver is synchronous, so waiting for a lock stops the whole process.
-      db.exec('pragma busy_timeout = 2000; pragma journal_mode = wal; pragma foreign_keys = on; pragma secure_delete = on');
+      db.exec(`pragma busy_timeout = ${LOCK_WAIT_THAT_FREEZES_THE_PROCESS_MS}; pragma journal_mode = wal; pragma foreign_keys = on; pragma secure_delete = on`);
       migrate(db);
       return db;
     } catch (error) {
@@ -25,14 +22,23 @@ export function openDatabase(file: string): DatabaseSync {
   });
 }
 
-/** Switching a new file to WAL ignores the busy timeout, so processes starting together must retry. */
-function whenFree<T>(work: () => T): T {
+const asPlainFilePath = (file: string) => resolve(file);
+
+function createOwnerOnlyFile(path: string): void {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  closeSync(openSync(path, 'a', 0o600));
+  chmodSync(path, 0o600);
+}
+
+const sleepSynchronously = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+function retryWhileLocked<T>(work: () => T): T {
   for (let attempt = 1; ; attempt++) {
     try {
       return work();
     } catch (error) {
-      if (attempt === 100 || !(error as Error).message.includes('locked')) throw error;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 + Math.random() * 30);
+      if (attempt === MAX_OPEN_ATTEMPTS || !(error as Error).message.includes('locked')) throw error;
+      sleepSynchronously(20 + Math.random() * 30);
     }
   }
 }
@@ -49,23 +55,21 @@ function migrate(db: DatabaseSync): void {
   });
 }
 
-/** SQLite would keep what PostgreSQL rejects; both storages must accept the same text. */
-export function requireStorable(value: unknown): void {
+export function rejectTextPostgresCannotStore(value: unknown): void {
   if (typeof value === 'string') {
     if (value.includes('\0') || !value.isWellFormed()) throw new Error('the text holds a NUL or a lone surrogate');
   } else if (typeof value === 'object' && value !== null) {
     for (const [key, child] of Object.entries(value)) {
-      requireStorable(key);
-      requireStorable(child);
+      rejectTextPostgresCannotStore(key);
+      rejectTextPostgresCannotStore(child);
     }
   }
 }
 
-/** `work` is synchronous on purpose: nothing else in this process can run inside the transaction. */
-export function transaction<T>(db: DatabaseSync, work: () => T): T {
+export function transaction<T>(db: DatabaseSync, synchronousWork: () => T): T {
   db.exec('begin immediate');
   try {
-    const result = work();
+    const result = synchronousWork();
     db.exec('commit');
     return result;
   } catch (error) {
@@ -74,12 +78,13 @@ export function transaction<T>(db: DatabaseSync, work: () => T): T {
   }
 }
 
-/** One transaction acting for the subject. Creates the account on first use. */
-export function userTransactions(db: DatabaseSync) {
+const createAccountIfMissing = (db: DatabaseSync, subject: string) => db.prepare('insert into users (id) values (?) on conflict do nothing').run(subject);
+
+export function createAccountTransactions(db: DatabaseSync) {
   return async <T>(subject: string, work: () => T): Promise<T> =>
     transaction(db, () => {
-      requireStorable(subject);
-      db.prepare('insert into users (id) values (?) on conflict do nothing').run(subject);
+      rejectTextPostgresCannotStore(subject);
+      createAccountIfMissing(db, subject);
       return work();
     });
 }

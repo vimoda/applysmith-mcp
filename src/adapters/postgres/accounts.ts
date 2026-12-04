@@ -1,10 +1,10 @@
 import type pg from 'pg';
-import { userTransactions } from './as-user.ts';
+import { createAccountTransactions } from './as-user.ts';
 import { reviewsOf } from './profiles.ts';
 import { type Account, type AccountExport, type AccountRepository, type Consent, needsRecord, POLICY_VERSION, type Role } from '../../domain/account.ts';
 
 export function createAccountRepository(pool: pg.Pool): AccountRepository {
-  const asUser = userTransactions(pool);
+  const asUser = createAccountTransactions(pool);
 
   async function consentsOf(client: pg.PoolClient, subject: string): Promise<Consent[]> {
     const { rows } = await client.query('select id, purpose, policy_version, granted, recorded_at from consents where user_id = $1 order by id', [subject]);
@@ -23,6 +23,13 @@ export function createAccountRepository(pool: pg.Pool): AccountRepository {
     return { id, roles, consents };
   }
 
+  const lockConsentUntilCommit = (client: pg.PoolClient, subject: string) => client.query('select lock_consent($1)', [subject]);
+
+  async function profilesOwnedBy(client: pg.PoolClient, subject: string): Promise<AccountExport['profiles']> {
+    const { rows } = await client.query('select id, kind, visibility, data, created_at from profiles where owner_user_id = $1 order by created_at', [subject]);
+    return rows.map(({ created_at, ...row }) => ({ ...(row as Omit<AccountExport['profiles'][number], 'createdAt'>), createdAt: created_at.toISOString() }));
+  }
+
   return {
     get: (subject) => asUser(subject, (client) => accountOf(client, subject)),
 
@@ -34,8 +41,7 @@ export function createAccountRepository(pool: pg.Pool): AccountRepository {
 
     recordConsent: (subject, purpose, granted, replaces) =>
       asUser(subject, async (client) => {
-        // Same lock the database triggers take, so the decision read here cannot change under us.
-        await client.query('select lock_consent($1)', [subject]);
+        await lockConsentUntilCommit(client, subject);
         const latest = (await consentsOf(client, subject)).findLast((consent) => consent.purpose === purpose);
         if (!needsRecord(latest, granted, replaces)) return accountOf(client, subject);
         await client.query('insert into consents (user_id, purpose, policy_version, granted) values ($1, $2, $3, $4)', [subject, purpose, POLICY_VERSION, granted]);
@@ -43,16 +49,12 @@ export function createAccountRepository(pool: pg.Pool): AccountRepository {
       }),
 
     export: (subject) =>
-      asUser(subject, async (client): Promise<AccountExport> => {
-        // Filter by owner: row-level security also lets this user read other people's public profiles.
-        const { rows } = await client.query('select id, kind, visibility, data, created_at from profiles where owner_user_id = $1 order by created_at', [subject]);
-        return {
-          account: await userOf(client, subject),
-          consents: await consentsOf(client, subject),
-          reviews: await reviewsOf(client, subject),
-          profiles: rows.map(({ created_at, ...row }) => ({ ...(row as Omit<AccountExport['profiles'][number], 'createdAt'>), createdAt: created_at.toISOString() })),
-        };
-      }),
+      asUser(subject, async (client): Promise<AccountExport> => ({
+        account: await userOf(client, subject),
+        consents: await consentsOf(client, subject),
+        reviews: await reviewsOf(client, subject),
+        profiles: await profilesOwnedBy(client, subject),
+      })),
 
     delete: (subject) =>
       asUser(subject, async (client) => {
