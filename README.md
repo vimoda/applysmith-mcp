@@ -42,6 +42,36 @@ npm run typecheck
 `npm run dev` needs `AUTH_ISSUER`, `AUTH_AUDIENCE` and `DATABASE_URL`. Migrations run with `node src/migrate-main.ts`
 using `MIGRATION_DATABASE_URL` (database owner) and `APP_DB_PASSWORD`.
 
+## Try it locally
+
+Needs Node 26 and a running Docker.
+
+```
+npm install
+npm run local
+```
+
+This starts PostgreSQL in Docker, a throwaway token issuer and the server on
+`http://127.0.0.1:8123/mcp`, and prints the command that connects Claude Code. The signing key and a
+30-day token are kept in `~/.applysmith-local/`. `Ctrl+C` stops everything and keeps your data.
+Claude Code stores the token you give it: after 30 days, run `claude mcp remove applysmith` and
+connect again.
+
+**For development only.** Do not expose it to other people or machines. Clients that run in the
+cloud, such as claude.ai, cannot reach `localhost`.
+
+To remove everything:
+
+```
+claude mcp remove applysmith
+docker volume rm applysmith-local-db-data
+rm -r ~/.applysmith-local
+```
+
+Optional settings: `APPLYSMITH_LOCAL_PORT` (8123), `APPLYSMITH_LOCAL_ISSUER_PORT` (8124),
+`APPLYSMITH_LOCAL_DB_PORT` (5439), `APPLYSMITH_LOCAL_USER` (`local-user`),
+`APPLYSMITH_LOCAL_DIR`, `APPLYSMITH_LOCAL_NAME` (container name).
+
 ## Configuration
 
 | Variable | Default |
