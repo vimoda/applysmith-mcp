@@ -20,10 +20,10 @@ Delivery: ask-on-risk, one pull request. Runner: `npm test` (needs Docker), `npm
 - S8: README documents local (SQLite) and server (PostgreSQL) use; `SECURITY.md` states the SQLite limitation; CI runs the SQLite tests in a job that does not use Docker. The server image and Compose keep PostgreSQL.
 
 ## Tasks
-- [ ] T1 (S2, S3, S5, S7): `src/adapters/sqlite/{database,accounts,profiles}.ts`, `migrations/sqlite/001_initial.sql`, `test/storage.test.ts`, `test/support/storage.ts`, vitest projects. Check: both projects pass the same tests.
-- [ ] T2 (S1, S4): `src/config.ts`, `src/main.ts`, `test/config.test.ts`. Check: SQLite with a non-loopback `HOST` refuses to start.
-- [ ] T3 (S6): `scripts/local.mjs`, `test/local.test.ts`, `package.json`. Check: save a profile, restart, read it back, with no Docker.
-- [ ] T4 (S8): `README.md`, `SECURITY.md`, `.github/workflows/ci.yml`.
+- [x] T1 (0818aa6) (S2, S3, S5, S7): `src/adapters/sqlite/{database,accounts,profiles}.ts`, `migrations/sqlite/001_initial.sql`, `test/storage.test.ts`, `test/support/storage.ts`, vitest projects. Check: both projects pass the same tests.
+- [x] T2 (fe1d58d) (S1, S4): `src/config.ts`, `src/main.ts`, `test/config.test.ts`. Check: SQLite with a non-loopback `HOST` refuses to start.
+- [x] T3 (86e547e) (S6): `scripts/local.mjs`, `test/local.test.ts`, `package.json`. Check: save a profile, restart, read it back, with no Docker.
+- [x] T4 (8a24f61) (S8): `README.md`, `SECURITY.md`, `.github/workflows/ci.yml`.
 - [ ] T5: independent verification of S1–S8, review, update pull request #3.
 Risk: item 1 (stored personal data, new schema), item 2 (isolation between users, local tokens), item 5 (CI).
 
@@ -36,3 +36,7 @@ MySQL; moving data between SQLite and PostgreSQL; public or recruiter features; 
 - L3: "La idea es que en local se pueda usar sqlite y si quieren en servidor con posgresql"
 - L4 (2026-12-04): "Si, aprobado, impleméntalo, pero genera el plan para poderlo seguir por cualquier AI Code Agent."
 - Evidence: Node 26 ships SQLite 3.54.1 in `node:sqlite`. An embedded PostgreSQL (PGlite) over its socket always connected as superuser, which bypasses row-level security; not chosen.
+- T1: RED missing module; GREEN 152 passed, 3 skipped (SQLite-only cases on PostgreSQL).
+- T2: RED 6 failed; GREEN 162 passed.
+- T3: RED 2 failed; GREEN `npm test` 161 passed, `npm run test:sqlite` 30 passed. T4 added the CI job and docs; smoke test passed.
+- Next: T5.

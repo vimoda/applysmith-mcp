@@ -3,9 +3,9 @@ Updated: 2026-12-04, branch `feat/local-run`.
 ## Goal
 Run the MCP locally with SQLite and no Docker; keep PostgreSQL for servers.
 ## Done
-`npm run local` (still Docker based) is in pull request #3. The plan for SQLite is written.
+T1-T4 of `odd/tasks/sqlite-local.md`: SQLite adapter, selection by `DATABASE_URL`, local run without Docker, docs and CI.
 ## Next
-Start T1 in `odd/tasks/sqlite-local.md`.
+T5: independent verification, review, update pull request #3.
 ## Decisions
 SQLite only on loopback because it has no row-level security. MySQL and PGlite were rejected.
 ## Gotchas
