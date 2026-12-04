@@ -25,8 +25,9 @@ docker run --rm -i --network "$PROXY_NETWORK" node:26-alpine node --input-type=m
 const base = 'http://applysmith:8000';
 for (let attempt = 1; ; attempt++) {
   try {
-    await fetch(`${base}/health`);
-    break;
+    const { ok, status } = await fetch(`${base}/health`, { signal: AbortSignal.timeout(2000) });
+    if (ok) break;
+    throw new Error(`health answered ${status}`);
   } catch (error) {
     if (attempt === 60) throw error;
     await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -45,7 +46,8 @@ for (const [name, path, init, expected] of checks) {
 }
 JS
 
-# The migrations ran and the application role can log in, with row-level security hiding everything.
+# The migrations created the schema and the application role can log in and query it.
+# Row-level security itself is covered by the test suite.
 rows=$(docker compose exec -T -e PGPASSWORD="$APP_DB_PASSWORD" postgres \
   psql -h 127.0.0.1 -U applysmith_app -d applysmith -tAc 'select count(*) from profiles')
 [ "$rows" = 0 ] || { echo "unexpected profiles: $rows"; exit 1; }
