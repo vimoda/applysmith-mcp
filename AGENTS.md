@@ -21,3 +21,6 @@ Remote multi-user MCP server (TypeScript, run directly by Node 26; no build step
 - A token check that fails for a reason not listed as a fault of the token means the keys could not be checked.
 - SQLite paths are made absolute so that a `file:` prefix is never read as a URI.
 - CI also runs weekly to catch advisories published while the code has not changed.
+- A refused request body is drained (up to 20 MB or 5 s) before closing, so the client reads the refusal instead of a reset.
+- The server handles `SIGTERM` and `SIGINT` because a container's first process ignores them otherwise.
+- The local run requires a free port so that another run cannot answer its health check.
