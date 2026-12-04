@@ -1,3 +1,11 @@
 import { defineConfig } from 'vitest/config';
 
-export default defineConfig({ test: { globalSetup: './test/support/postgres.ts' } });
+export default defineConfig({
+  test: {
+    projects: [
+      { test: { name: 'postgres', include: ['test/**/*.test.ts'], globalSetup: './test/support/postgres.ts' } },
+      // The same behaviour on SQLite. It needs no Docker.
+      { test: { name: 'sqlite', include: ['test/storage.test.ts', 'test/profile.test.ts'], env: { TEST_STORAGE: 'sqlite' } } },
+    ],
+  },
+});
