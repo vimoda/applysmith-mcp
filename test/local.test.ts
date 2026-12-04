@@ -109,6 +109,13 @@ test('the repository is recognised through a link or another spelling, and for t
   expect(['devdata', 'leak.db'].filter((name) => existsSync(name))).toEqual([]);
 }, 60_000);
 
+test.each(['APPLYSMITH_LOCAL_DB_PORT', 'APPLYSMITH_LOCAL_NAME'])('the removed setting %s stops the run instead of starting empty', async (name) => {
+  const run = launch({ [name]: 'x' });
+  expect(await run.exited).toBe(1);
+  expect(run.output).toContain(`${name} is no longer used`);
+  expect(run.output).toContain('APPLYSMITH_LOCAL_DATABASE_URL');
+});
+
 test('a busy port fails without a connect command', async () => {
   const server = createServer().listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));

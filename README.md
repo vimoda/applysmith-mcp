@@ -66,6 +66,8 @@ To remove everything: `claude mcp remove applysmith` and `rm -r ~/.applysmith-lo
 Optional settings: `APPLYSMITH_LOCAL_PORT` (8123), `APPLYSMITH_LOCAL_ISSUER_PORT` (8124),
 `APPLYSMITH_LOCAL_USER` (`local-user`), `APPLYSMITH_LOCAL_DIR`, and
 `APPLYSMITH_LOCAL_DATABASE_URL` to use an already migrated PostgreSQL instead of SQLite.
+The settings of the earlier Docker-based run (`APPLYSMITH_LOCAL_DB_PORT`, `APPLYSMITH_LOCAL_NAME`)
+stop the run with a message.
 
 ## Configuration
 

@@ -59,6 +59,11 @@ if (databaseUrl.startsWith('sqlite:') && insideRepository(databaseUrl.slice('sql
   fail('the SQLite file holds personal data: it must be outside the repository');
 }
 
+// The earlier Docker-based run kept its data elsewhere: starting an empty database would look like data loss.
+for (const name of ['APPLYSMITH_LOCAL_DB_PORT', 'APPLYSMITH_LOCAL_NAME']) {
+  if (settings[name]) fail(`${name} is no longer used: the local run keeps data in SQLite. Unset it, or point APPLYSMITH_LOCAL_DATABASE_URL at your PostgreSQL.`);
+}
+
 // A busy port means another run: the health check below must not answer for it.
 const probe = createServer();
 try {
