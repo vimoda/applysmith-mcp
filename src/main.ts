@@ -1,6 +1,4 @@
-import { createAccountRepository } from './adapters/postgres/accounts.ts';
-import { createPool } from './adapters/postgres/pool.ts';
-import { createProfileRepository } from './adapters/postgres/profiles.ts';
+import { openStorage } from './adapters/storage.ts';
 import { createTokenVerifier } from './adapters/token-verifier.ts';
 import { loadConfig } from './config.ts';
 import { createHttpServer } from './http.ts';
@@ -18,12 +16,17 @@ try {
 }
 const { host, port, allowedHosts, auth: { audience } } = config;
 
-const pool = createPool(config.databaseUrl);
+let storage;
+try {
+  storage = openStorage(config.databaseUrl);
+} catch (error) {
+  fail(error as Error);
+}
 const server = createHttpServer({
   verify: createTokenVerifier(config.auth),
   allowedHosts,
-  accounts: createAccountRepository(pool),
-  profiles: createProfileRepository(pool),
+  accounts: storage.accounts,
+  profiles: storage.profiles,
 });
 
 server.on('error', fail);

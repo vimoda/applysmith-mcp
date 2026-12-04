@@ -1,5 +1,8 @@
 import type { AuthConfig } from './adapters/token-verifier.ts';
+import { SQLITE_PREFIX } from './adapters/storage.ts';
 import { hostName } from './host.ts';
+
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1']);
 
 export interface Config {
   host: string;
@@ -34,11 +37,19 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   if (!audience && env.AUTH_ALLOW_ANY_AUDIENCE !== 'true') {
     throw new Error('AUTH_AUDIENCE is required. If your issuer cannot set an audience, set AUTH_ALLOW_ANY_AUDIENCE=true.');
   }
+  const host = env.HOST ?? '127.0.0.1';
+  const databaseUrl = required('DATABASE_URL');
+  if (databaseUrl.startsWith(SQLITE_PREFIX)) {
+    const path = databaseUrl.slice(SQLITE_PREFIX.length);
+    if (!path || path.startsWith(':')) throw new Error('DATABASE_URL needs a file path after "sqlite:"');
+    // SQLite has no row-level security, so it is for one person on their own machine.
+    if (!LOOPBACK.has(host)) throw new Error(`SQLite is only served on a loopback HOST, got "${host}". Use PostgreSQL to serve others.`);
+  }
   return {
-    host: env.HOST ?? '127.0.0.1',
+    host,
     port,
     allowedHosts,
-    databaseUrl: required('DATABASE_URL'),
+    databaseUrl,
     auth: {
       issuer,
       jwksUrl: env.AUTH_JWKS_URL || `${issuer.replace(/\/$/, '')}/.well-known/jwks.json`,
