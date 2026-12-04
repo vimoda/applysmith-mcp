@@ -1,10 +1,10 @@
 // Local development only: a throwaway token issuer and the server, bound to 127.0.0.1, with the
 // data in a SQLite file. Never use it to serve other people.
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exportJWK, generateKeyPair, importJWK, SignJWT } from 'jose';
 
@@ -43,9 +43,21 @@ const listen = (httpServer, onPort) => new Promise((done, failed) => {
 });
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
-const fromRoot = relative(root, dir);
-// Compare the whole first segment: a folder named "..data" is still inside the repository.
-if (fromRoot !== '..' && !fromRoot.startsWith(`..${sep}`) && !isAbsolute(fromRoot)) fail(`APPLYSMITH_LOCAL_DIR must be outside the repository, got ${dir}`);
+/** Compares folders by identity, so links and other spellings of the repository are recognised. */
+function insideRepository(path) {
+  const repository = statSync(root);
+  let current = resolve(path);
+  while (!existsSync(current)) current = dirname(current);
+  for (current = realpathSync(current); ; current = dirname(current)) {
+    const { dev, ino } = statSync(current);
+    if (dev === repository.dev && ino === repository.ino) return true;
+    if (current === dirname(current)) return false;
+  }
+}
+if (insideRepository(dir)) fail(`APPLYSMITH_LOCAL_DIR must be outside the repository, got ${dir}`);
+if (databaseUrl.startsWith('sqlite:') && insideRepository(databaseUrl.slice('sqlite:'.length))) {
+  fail('the SQLite file holds personal data: it must be outside the repository');
+}
 
 // A busy port means another run: the health check below must not answer for it.
 const probe = createServer();

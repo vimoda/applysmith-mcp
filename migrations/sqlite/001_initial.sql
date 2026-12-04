@@ -71,6 +71,31 @@ create trigger unpublish_on_revocation after insert on consents
 when new.granted = 0 and new.purpose = 'profile_storage'
 begin update profiles set visibility = 'private' where owner_user_id = new.user_id and visibility <> 'private'; end;
 
+-- "insert or replace" and "update or replace" remove the old row without firing delete triggers, so
+-- a taken id is refused here, and identifiers never change.
+create trigger known_user_stays before insert on users
+when exists (select 1 from users where id = new.id)
+begin select raise(ignore); end;
+create trigger fixed_user_id before update on users
+when new.id <> old.id
+begin select raise(abort, 'an account cannot change its id'); end;
+create trigger consent_ids_are_final before insert on consents
+when exists (select 1 from consents where id = new.id)
+begin select raise(abort, 'a consent cannot be edited'); end;
+-- Consents leave only together with their account (the cascade runs after the user row is gone).
+create trigger consents_stay before delete on consents
+when exists (select 1 from users where id = old.user_id)
+begin select raise(abort, 'a consent cannot be removed'); end;
+create trigger profile_ids_are_taken before insert on profiles
+when exists (select 1 from profiles where id = new.id)
+begin select raise(abort, 'a profile cannot change its kind or owner'); end;
+create trigger fixed_profile_id before update on profiles
+when new.id <> old.id
+begin select raise(abort, 'a profile cannot change its id'); end;
+create trigger review_ids_are_taken before insert on profile_reviews
+when exists (select 1 from profile_reviews where id = new.id)
+begin select raise(abort, 'a review cannot be edited'); end;
+
 -- Reviews quote profile text, so they need the same consent.
 create trigger guard_new_review before insert on profile_reviews
 when not exists (select 1 from latest_consents where user_id = new.owner_user_id and purpose = 'profile_storage' and granted = 1)

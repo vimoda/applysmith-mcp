@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -90,6 +90,24 @@ test.each(['devdata', '..devdata', '.'])('the folder "%s" inside the repository 
   expect(run.output).toContain('outside the repository');
   expect(existsSync(join(folder, 'dev-key.json'))).toBe(false);
 });
+
+test('the repository is recognised through a link or another spelling, and for the database file too', async () => {
+  const link = join(dir, 'link-to-repo');
+  symlinkSync(process.cwd(), link);
+  const shouted = process.cwd().toUpperCase();
+  const cases: Record<string, string>[] = [
+    { APPLYSMITH_LOCAL_DIR: join(link, 'devdata') },
+    { APPLYSMITH_LOCAL_DATABASE_URL: 'sqlite:leak.db' },
+    { APPLYSMITH_LOCAL_DATABASE_URL: `sqlite:${join(link, 'leak.db')}` },
+    ...(existsSync(shouted) ? [{ APPLYSMITH_LOCAL_DIR: join(shouted, 'devdata') }] : []),
+  ];
+  for (const overrides of cases) {
+    const run = launch(overrides);
+    expect(await run.exited).toBe(1);
+    expect(run.output).toContain('outside the repository');
+  }
+  expect(['devdata', 'leak.db'].filter((name) => existsSync(name))).toEqual([]);
+}, 60_000);
 
 test('a busy port fails without a connect command', async () => {
   const server = createServer().listen(0, '127.0.0.1');

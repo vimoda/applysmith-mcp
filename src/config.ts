@@ -41,7 +41,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   const databaseUrl = required('DATABASE_URL');
   if (databaseUrl.startsWith(SQLITE_PREFIX)) {
     const path = databaseUrl.slice(SQLITE_PREFIX.length);
-    if (!path || path.startsWith(':')) throw new Error('DATABASE_URL needs a file path after "sqlite:"');
+    if (!path || path.startsWith(':') || path.startsWith('file:')) throw new Error('DATABASE_URL needs a file path after "sqlite:"');
     // SQLite has no row-level security, so it is for one person on their own machine.
     if (!LOOPBACK.has(host)) throw new Error(`SQLite is only served on a loopback HOST, got "${host}". Use PostgreSQL to serve others.`);
   }

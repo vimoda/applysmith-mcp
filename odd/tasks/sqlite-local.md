@@ -40,3 +40,4 @@ MySQL; moving data between SQLite and PostgreSQL; public or recruiter features; 
 - T2: RED 6 failed; GREEN 162 passed.
 - T3: RED 2 failed; GREEN `npm test` 161 passed, `npm run test:sqlite` 30 passed. T4 added the CI job and docs; smoke test passed.
 - Next: T5.
+- Verification of 538c594 failed S3 (raw SQL could restore a consent or take over a row) and S5 (a `file:` path made readable files), plus: repository reached through a link or spelling, concurrent first open, text PostgreSQL rejects, account tools untested on SQLite. Fixed in one batch; 169 tests passed, 6 skipped; `test:sqlite` 36 passed. A lock held by another program still pauses the server up to 2 s (documented).

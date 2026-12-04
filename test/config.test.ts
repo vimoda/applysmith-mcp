@@ -52,5 +52,6 @@ test.each(['0.0.0.0', '::', '192.168.1.10', 'applysmith.example', ''])('SQLite i
 test('SQLite needs a file path, and PostgreSQL may listen anywhere', () => {
   expect(() => loadConfig({ ...base, DATABASE_URL: 'sqlite:' })).toThrow('file path');
   expect(() => loadConfig({ ...base, DATABASE_URL: 'sqlite::memory:' })).toThrow('file path');
+  expect(() => loadConfig({ ...base, DATABASE_URL: 'sqlite:file:/data/app.db' })).toThrow('file path');
   expect(loadConfig({ ...base, HOST: '0.0.0.0' }).host).toBe('0.0.0.0');
 });

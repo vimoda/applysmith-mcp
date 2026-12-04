@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
 import { ConsentRequired, NoProfile, type ProfileRepository, type Review, type StoredProfile } from '../../domain/profile.ts';
-import { userTransactions } from './database.ts';
+import { requireStorable, userTransactions } from './database.ts';
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -33,8 +33,9 @@ export function createProfileRepository(db: DatabaseSync): ProfileRepository {
 
     save: (subject, profile) =>
       consented(
-        asUser(subject, () =>
-          toStored(
+        asUser(subject, () => {
+          requireStorable(profile);
+          return toStored(
             db
               .prepare(
                 `insert into profiles (id, owner_user_id, kind, data) values (?, ?, 'self', ?)
@@ -43,8 +44,8 @@ export function createProfileRepository(db: DatabaseSync): ProfileRepository {
                  returning data, visibility, updated_at`,
               )
               .get(randomUUID(), subject, JSON.stringify(profile))!,
-          ),
-        ),
+          );
+        }),
       ),
 
     delete: (subject) => asUser(subject, () => Number(db.prepare(`delete from profiles where ${OWN}`).run(subject).changes) > 0),
@@ -52,6 +53,7 @@ export function createProfileRepository(db: DatabaseSync): ProfileRepository {
     saveReview: (subject, rubricVersion, proposals) =>
       consented(
         asUser(subject, () => {
+          requireStorable([rubricVersion, proposals]);
           const row = db
             .prepare(
               `insert into profile_reviews (owner_user_id, profile_id, rubric_version, proposals)

@@ -1,4 +1,7 @@
-import { statSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterAll, describe, expect, test } from 'vitest';
 import { openStorage } from '../src/adapters/storage.ts';
@@ -81,6 +84,17 @@ test('nobody reads, changes or deletes the data of someone else', async () => {
   expect((await profiles.get('st-owner'))!.profile).toEqual(ada);
 });
 
+test('text that PostgreSQL cannot hold is refused by both storages', async () => {
+  await grant('st-text');
+  await profiles.save('st-text', ada);
+  for (const bad of ['a\u0000b', 'a\ud800b']) {
+    await expect(profiles.save('st-text', { basics: { name: bad } })).rejects.toThrow();
+    await expect(profiles.saveReview('st-text', 'r1', [{ section: 'headline', current: 'a', proposed: bad }])).rejects.toThrow();
+  }
+  await expect(accounts.get('st\u0000nul')).rejects.toThrow();
+  expect((await profiles.get('st-text'))!.profile).toEqual(ada);
+});
+
 test('deleting the account removes everything of that account', async () => {
   await grant('st-gone');
   await profiles.save('st-gone', ada);
@@ -130,6 +144,65 @@ describe.runIf(sqlite)('the SQLite file', () => {
     expect(() => db.exec("update profiles set visibility = 'public' where id = 'p3'")).toThrow('consent is required');
     expect(() => db.exec("update profiles set data = '{\"x\":1}' where id = 'p3'")).toThrow('consent is required');
     db.close();
+  });
+
+  test('cannot be talked into restoring a consent or taking over a row', async () => {
+    await grant('raw-forge');
+    await grant('raw-thief');
+    await profiles.save('raw-forge', ada);
+    await profiles.saveReview('raw-forge', 'r1', proposal(1));
+    await revoke('raw-forge');
+    await profiles.save('raw-thief', ada);
+    const db = raw();
+    const revocation = db.prepare("select max(id) as id from consents where user_id = 'raw-forge'").get()!.id as number;
+    const victim = db.prepare("select id from profiles where owner_user_id = 'raw-forge'").get()!.id as string;
+    const review = db.prepare("select id from profile_reviews where owner_user_id = 'raw-forge'").get()!.id as number;
+
+    expect(() => db.exec(`insert or replace into consents (id, user_id, purpose, policy_version, granted) values (${revocation}, 'raw-forge', 'profile_storage', 'v', 1)`)).toThrow('cannot be edited');
+    expect(() => db.exec(`delete from consents where id = ${revocation}`)).toThrow('cannot be removed');
+    expect(() => db.exec(`insert or replace into profiles (id, owner_user_id, kind) values ('${victim}', 'raw-thief', 'self')`)).toThrow('cannot change');
+    expect(() => db.exec(`insert or replace into profile_reviews (id, owner_user_id, profile_id, rubric_version, proposals) select ${review}, owner_user_id, id, 'v', '[]' from profiles where owner_user_id = 'raw-thief'`)).toThrow('cannot be edited');
+    db.exec("insert or replace into users (id) values ('raw-forge')");
+    expect(() => db.exec("update or replace users set id = 'raw-thief' where id = 'raw-forge'")).toThrow('cannot change');
+    expect(() => db.exec("update or replace profiles set id = 'other' where owner_user_id = 'raw-forge'")).toThrow('cannot change');
+    db.close();
+
+    const after = await accounts.export('raw-forge');
+    expect([after.consents.map((c) => c.granted), after.profiles.length, after.reviews.length]).toEqual([[true, false], 1, 1]);
+    await accounts.delete('raw-forge');
+    expect((await accounts.export('raw-forge')).consents).toEqual([]);
+  });
+
+  test('is opened by many processes at once', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'applysmith-race-'));
+    const code = `import('./src/adapters/sqlite/database.ts').then((m) => m.openDatabase(process.argv[1]).close())`;
+    for (let round = 0; round < 3; round++) {
+      const path = join(dir, `${round}.db`);
+      const results = await Promise.all(Array.from({ length: 15 }, () => new Promise<string>((resolve) => {
+        const child = spawn(process.execPath, ['-e', code, path]);
+        let errors = '';
+        child.stderr.on('data', (chunk) => { errors += chunk; });
+        child.on('close', (status) => resolve(status === 0 ? '' : errors));
+      })));
+      expect(results.filter(Boolean)).toEqual([]);
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }, 60_000);
+
+  test('a path that looks like a URI is an ordinary, private file', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'applysmith-uri-'));
+    const before = process.cwd();
+    process.chdir(dir);
+    try {
+      const again = openStorage('sqlite:file:data.db');
+      await again.accounts.get('u');
+      expect(statSync(join(dir, 'file:data.db')).mode & 0o777).toBe(0o600);
+      expect(existsSync(join(dir, 'data.db'))).toBe(false);
+      await again.close();
+    } finally {
+      process.chdir(before);
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('keeps its data when opened again', async () => {
