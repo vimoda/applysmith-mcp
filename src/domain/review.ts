@@ -26,10 +26,10 @@ export interface Finding {
   detail: string;
 }
 
-/** Months since year zero. A year without a month takes the one given, to assume the widest coverage. */
-const month = (value: string, assumed: number) => Number(value.slice(0, 4)) * 12 + Number(value.slice(5, 7) || assumed) - 1;
+const JANUARY = 1;
+const DECEMBER = 12;
+const monthIndex = (date: string, monthWhenOnlyYear: number) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7) || monthWhenOnlyYear) - 1;
 
-/** Facts about the profile that need no judgement. */
 export function findIssues(profile: Profile): Finding[] {
   const findings: Finding[] = [];
   const add = (section: string, code: Finding['code'], detail: string) => findings.push({ section, code, detail });
@@ -45,13 +45,12 @@ export function findIssues(profile: Profile): Finding[] {
   for (const position of work) {
     if (!position.highlights?.length) add('experience', 'no_achievements', `${position.position} at ${position.name} lists no achievements.`);
   }
-  // A bare year starts in January and ends in December, so a reported gap is certain.
-  const dated = work.filter((p) => p.startDate).sort((a, b) => month(a.startDate!, 1) - month(b.startDate!, 1));
+  const dated = work.filter((p) => p.startDate).sort((a, b) => monthIndex(a.startDate!, JANUARY) - monthIndex(b.startDate!, JANUARY));
   let coveredUntil: number | undefined;
   for (const position of dated) {
-    const start = month(position.startDate!, 1);
+    const start = monthIndex(position.startDate!, JANUARY);
     if (coveredUntil !== undefined && start - coveredUntil - 1 > 6) add('experience', 'gap', `At least ${start - coveredUntil - 1} months without a position before ${position.name}.`);
-    coveredUntil = Math.max(coveredUntil ?? 0, position.endDate ? month(position.endDate, 12) : Infinity);
+    coveredUntil = Math.max(coveredUntil ?? 0, position.endDate ? monthIndex(position.endDate, DECEMBER) : Infinity);
   }
 
   if (!profile.education?.length) add('education', 'empty', 'No education.');

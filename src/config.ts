@@ -1,5 +1,8 @@
 import type { AuthConfig } from './adapters/token-verifier.ts';
+import { SQLITE_PREFIX } from './adapters/storage.ts';
 import { hostName } from './host.ts';
+
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1']);
 
 export interface Config {
   host: string;
@@ -7,6 +10,19 @@ export interface Config {
   allowedHosts: string[];
   databaseUrl: string;
   auth: AuthConfig;
+}
+
+function requireAudienceUnlessWaived(audience: string | undefined, waiver: string | undefined): void {
+  if (!audience && waiver !== 'true') {
+    throw new Error('AUTH_AUDIENCE is required. If your issuer cannot set an audience, set AUTH_ALLOW_ANY_AUDIENCE=true.');
+  }
+}
+
+function requireLocalSqlite(databaseUrl: string, host: string): void {
+  if (!databaseUrl.startsWith(SQLITE_PREFIX)) return;
+  const path = databaseUrl.slice(SQLITE_PREFIX.length);
+  if (!path || path.startsWith(':') || path.startsWith('file:')) throw new Error('DATABASE_URL needs a file path after "sqlite:"');
+  if (!LOOPBACK.has(host)) throw new Error(`SQLite is only served on a loopback HOST, got "${host}". Use PostgreSQL to serve others.`);
 }
 
 export function loadConfig(env: Record<string, string | undefined>): Config {
@@ -30,15 +46,15 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
 
   const issuer = required('AUTH_ISSUER');
   const audience = env.AUTH_AUDIENCE || undefined;
-  // Without it, a token the same issuer made for another service would be accepted here.
-  if (!audience && env.AUTH_ALLOW_ANY_AUDIENCE !== 'true') {
-    throw new Error('AUTH_AUDIENCE is required. If your issuer cannot set an audience, set AUTH_ALLOW_ANY_AUDIENCE=true.');
-  }
+  requireAudienceUnlessWaived(audience, env.AUTH_ALLOW_ANY_AUDIENCE);
+  const host = env.HOST ?? '127.0.0.1';
+  const databaseUrl = required('DATABASE_URL');
+  requireLocalSqlite(databaseUrl, host);
   return {
-    host: env.HOST ?? '127.0.0.1',
+    host,
     port,
     allowedHosts,
-    databaseUrl: required('DATABASE_URL'),
+    databaseUrl,
     auth: {
       issuer,
       jwksUrl: env.AUTH_JWKS_URL || `${issuer.replace(/\/$/, '')}/.well-known/jwks.json`,

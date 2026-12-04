@@ -8,10 +8,41 @@ import { createMcpServer, type Repositories } from './mcp.ts';
 import { readMessage, Refused } from './request-body.ts';
 
 const ALLOWED_ORIGINS = new Set(['https://claude.ai']);
+const MAX_DISCARDED_BYTES = 20_000_000;
+const MAX_DISCARD_MS = 5000;
 
 export interface HttpDependencies extends Repositories {
   verify: VerifyToken;
   allowedHosts: string[];
+}
+
+function refuseAndDiscardTheRest(req: IncomingMessage, res: ServerResponse, refusal: Refused): void {
+  const body = JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: refusal.message } });
+  res.writeHead(refusal.status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), connection: 'close' });
+  res.write(body);
+  discardUpToLimit(req, () => res.end());
+}
+
+function discardUpToLimit(req: IncomingMessage, done: () => void): void {
+  let discarded = 0;
+  const finish = () => {
+    clearTimeout(deadline);
+    req.off('data', count).off('end', finish).off('close', finish);
+    done();
+  };
+  const count = (chunk: Buffer) => {
+    discarded += chunk.length;
+    if (discarded > MAX_DISCARDED_BYTES) finish();
+  };
+  const deadline = setTimeout(finish, MAX_DISCARD_MS);
+  if (req.readableEnded) finish();
+  else req.on('data', count).on('end', finish).on('close', finish).resume();
+}
+
+function isTrustedCaller({ origin, host }: IncomingMessage['headers'], allowedHosts: string[]): boolean {
+  const name = hostName(host);
+  const isAllowedHost = name !== undefined && allowedHosts.includes(name);
+  return isAllowedHost && (origin === undefined || ALLOWED_ORIGINS.has(origin));
 }
 
 export function createHttpServer({ verify, allowedHosts, ...repositories }: HttpDependencies): Server {
@@ -38,20 +69,14 @@ export function createHttpServer({ verify, allowedHosts, ...repositories }: Http
       if (req.method === 'POST') message = await readMessage(req);
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
-      // Close: the rest of a refused body is not worth reading.
-      res.writeHead(error.status, { 'content-type': 'application/json', connection: 'close' });
-      res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: error.message } }));
-      req.resume();
+      refuseAndDiscardTheRest(req, res, error);
       return;
     }
     await mcp(Object.assign(req, { auth }), res, message);
   }
 
   return createServer((req, res) => {
-    const { origin, host } = req.headers;
-    const name = hostName(host);
-    // Host stops DNS rebinding; Origin is required by the MCP spec.
-    if (!name || !allowedHosts.includes(name) || (origin !== undefined && !ALLOWED_ORIGINS.has(origin))) {
+    if (!isTrustedCaller(req.headers, allowedHosts)) {
       res.writeHead(403).end();
       return;
     }

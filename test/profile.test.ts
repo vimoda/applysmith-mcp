@@ -1,20 +1,18 @@
 import type { AddressInfo } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { afterAll, beforeAll, expect, inject, test } from 'vitest';
-import { createAccountRepository } from '../src/adapters/postgres/accounts.ts';
-import { createPool } from '../src/adapters/postgres/pool.ts';
-import { createProfileRepository } from '../src/adapters/postgres/profiles.ts';
+import { afterAll, beforeAll, expect, test } from 'vitest';
 import { createTokenVerifier } from '../src/adapters/token-verifier.ts';
 import { createHttpServer } from '../src/http.ts';
 import { ISSUER, startIssuer } from './support/auth.ts';
+import { openTestStorage } from './support/storage.ts';
 
 const issuer = await startIssuer();
-const pool = createPool(inject('appUrl'));
+const storage = openTestStorage();
 const server = createHttpServer({
   verify: createTokenVerifier({ issuer: ISSUER, jwksUrl: issuer.jwksUrl, scope: 'mcp:access' }),
   allowedHosts: ['127.0.0.1'],
-  accounts: createAccountRepository(pool),
-  profiles: createProfileRepository(pool),
+  accounts: storage.accounts,
+  profiles: storage.profiles,
 });
 let url: URL;
 
@@ -26,7 +24,7 @@ afterAll(async () => {
   server.closeAllConnections();
   server.close();
   issuer.close();
-  await pool.end();
+  await storage.close();
 });
 
 async function connect(sub: string, { consent = true } = {}) {

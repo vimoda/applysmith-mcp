@@ -40,3 +40,18 @@ test('accepting any audience has to be asked for', () => {
   expect(loadConfig({ ...base, AUTH_AUDIENCE: '', AUTH_ALLOW_ANY_AUDIENCE: 'true' }).auth.audience).toBeUndefined();
   expect(loadConfig({ ...base, AUTH_ALLOW_ANY_AUDIENCE: 'true' }).auth.audience).toBe('https://applysmith.test');
 });
+
+test.each(['127.0.0.1', 'localhost', '::1', undefined])('SQLite may be served on the loopback host %s', (host) => {
+  expect(loadConfig({ ...base, DATABASE_URL: 'sqlite:/data/app.db', HOST: host }).databaseUrl).toBe('sqlite:/data/app.db');
+});
+
+test.each(['0.0.0.0', '::', '192.168.1.10', 'applysmith.example', ''])('SQLite is refused on the host "%s"', (host) => {
+  expect(() => loadConfig({ ...base, DATABASE_URL: 'sqlite:/data/app.db', HOST: host })).toThrow('loopback');
+});
+
+test('SQLite needs a file path, and PostgreSQL may listen anywhere', () => {
+  expect(() => loadConfig({ ...base, DATABASE_URL: 'sqlite:' })).toThrow('file path');
+  expect(() => loadConfig({ ...base, DATABASE_URL: 'sqlite::memory:' })).toThrow('file path');
+  expect(() => loadConfig({ ...base, DATABASE_URL: 'sqlite:file:/data/app.db' })).toThrow('file path');
+  expect(loadConfig({ ...base, HOST: '0.0.0.0' }).host).toBe('0.0.0.0');
+});

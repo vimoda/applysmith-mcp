@@ -3,7 +3,6 @@ import pg from 'pg';
 
 const DIRECTORY = new URL('../../../migrations/', import.meta.url);
 
-/** Apply pending migrations as the database owner and set the application role password. */
 export async function migrate(adminUrl: string, appPassword: string): Promise<void> {
   const client = new pg.Client(adminUrl);
   await client.connect();

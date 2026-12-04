@@ -1,10 +1,9 @@
-import { UserError } from './errors.ts';
+import { CallerSafeError } from './errors.ts';
 import type { ProfileDraft } from './profile.ts';
 
 export const FILES = ['Profile.csv', 'Positions.csv', 'Education.csv', 'Skills.csv', 'Certifications.csv', 'Languages.csv'] as const;
 export type FileName = (typeof FILES)[number];
 
-// Far above what a profile can hold, low enough that one request cannot stall the server.
 const MAX_COLUMNS = 100;
 const MAX_ROWS = 1000;
 const MAX_WARNINGS = 20;
@@ -50,7 +49,6 @@ function toDate(value: string): string | undefined {
 type Row = (column: string) => string | undefined;
 type Entry = Record<string, string | undefined>;
 
-// ASSUMPTION: column names have not been checked against a real export. Only listed columns are read.
 const SOURCES: Record<FileName, { required: string[]; section: string; map: (row: Row, date: (column: string) => string | undefined) => Entry }> = {
   'Profile.csv': {
     required: ['First Name', 'Last Name'],
@@ -78,16 +76,15 @@ const SOURCES: Record<FileName, { required: string[]; section: string; map: (row
 
 const KEY_FIELDS: Record<string, string[]> = { basics: ['name'], work: ['name', 'position'], education: ['institution'], skills: ['name'], certificates: ['name'], languages: ['language'] };
 
-/** Turn pasted export files into a draft. Nothing here stores anything, and messages never quote rows. */
 export function importLinkedInFile(file: FileName, content: string, draft: ProfileDraft, warnings: string[]): void {
   const { required, section, map } = SOURCES[file];
-  if (section in draft) throw new UserError(`${file} was sent more than once. Send each file one time.`);
+  if (section in draft) throw new CallerSafeError(`${file} was sent more than once. Send each file one time.`);
   const [header = [], ...rows] = parseCsv(content);
   const columns = header.map((name) => name.trim());
-  if (columns.length > MAX_COLUMNS) throw new UserError(`${file} has more than ${MAX_COLUMNS} columns.`);
-  if (rows.length > MAX_ROWS) throw new UserError(`${file} has more than ${MAX_ROWS} rows.`);
+  if (columns.length > MAX_COLUMNS) throw new CallerSafeError(`${file} has more than ${MAX_COLUMNS} columns.`);
+  if (rows.length > MAX_ROWS) throw new CallerSafeError(`${file} has more than ${MAX_ROWS} rows.`);
   const missing = required.filter((name) => !columns.includes(name));
-  if (missing.length) throw new UserError(`${file} does not have the expected columns: missing ${missing.join(', ')}.`);
+  if (missing.length) throw new CallerSafeError(`${file} does not have the expected columns: missing ${missing.join(', ')}.`);
 
   const entries: Entry[] = [];
   rows.forEach((values, index) => {

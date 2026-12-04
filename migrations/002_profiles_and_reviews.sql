@@ -12,7 +12,6 @@ create table profile_reviews (
 create index on profile_reviews (owner_user_id);
 create index on profile_reviews (profile_id);
 
--- Reviews quote profile text, so they need the same consent.
 create function guard_review() returns trigger language plpgsql set search_path = public, pg_temp as $$
 begin
   perform lock_consent(new.owner_user_id);

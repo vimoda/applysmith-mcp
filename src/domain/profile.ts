@@ -1,7 +1,6 @@
 import * as z from 'zod/v4';
-import { UserError } from './errors.ts';
+import { CallerSafeError } from './errors.ts';
 
-// Based on JSON Resume. Photo, age, gender, marital status and nationality are deliberately absent.
 const text = (max: number) => z.string().trim().min(1).max(max);
 const date = z.string().regex(/^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/, 'use YYYY, YYYY-MM or YYYY-MM-DD');
 const url = z.url({ protocol: /^https?$/ }).max(500);
@@ -59,19 +58,18 @@ export interface StoredProfile {
   updatedAt: string;
 }
 
-export class ConsentRequired extends UserError {
+export class ConsentRequired extends CallerSafeError {
   constructor() {
     super('Storing a profile needs consent. Ask the user, then call account_consent with purpose profile_storage and granted true.');
   }
 }
 
-export class NoProfile extends UserError {
+export class NoProfile extends CallerSafeError {
   constructor() {
     super('There is no saved profile yet. Save one with profile_save first.');
   }
 }
 
-/** The caller's own profile. Every operation acts for one subject. */
 export interface ProfileRepository {
   get(subject: string): Promise<StoredProfile | null>;
   save(subject: string, profile: Profile): Promise<StoredProfile>;
@@ -88,7 +86,6 @@ const ENTRY_KEYS = {
   languages: ['language'],
 } as const;
 
-/** What an import would change, for the sections it brought. Fields the import lacks are not removals. */
 export function diffProfile(saved: ProfileDraft | null, imported: ProfileDraft) {
   const differences: Record<string, unknown> = {};
   if (imported.basics) {

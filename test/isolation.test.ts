@@ -1,7 +1,6 @@
 import pg from 'pg';
 import { afterAll, beforeAll, expect, inject, test } from 'vitest';
 
-// Raw SQL on purpose: these rules must hold even if application code forgets a filter.
 const pool = new pg.Pool({ connectionString: inject('appUrl'), max: 2 });
 
 async function as<T>(user: string | null, work: (query: (sql: string, values?: unknown[]) => Promise<pg.QueryResult>) => Promise<T>) {
@@ -70,7 +69,6 @@ test('others cannot change or delete rows', async () => {
 
 test('nobody can write rows in the name of someone else', async () => {
   const before = await visibleTo('rls-a');
-  // The consent guard may reject first: another user's consents are invisible to it.
   await expect(run('rls-b', "insert into profiles (owner_user_id, kind) values ('rls-a', 'self')")).rejects.toThrow(/consent|row-level security/);
   expect(await visibleTo('rls-a')).toEqual(before);
   await expect(run('rls-b', "update profiles set owner_user_id = 'rls-a' where owner_user_id = 'rls-b'")).resolves.toMatchObject({ rowCount: 0 });
@@ -96,8 +94,7 @@ test('storing a profile needs consent, and revoking it unpublishes', async () =>
   await expect(run('rls-c', "update profiles set data = '{\"x\":1}' where id = $1", [id])).rejects.toThrow('consent');
 });
 
-/** An open transaction acting for one user, so two of them can overlap. */
-async function open(user: string) {
+async function openTransactionAs(user: string) {
   const client = await pool.connect();
   await client.query('begin');
   await client.query("select set_config('app.user_id', $1, true)", [user]);
@@ -125,8 +122,8 @@ test.each([
   const user = `race-a-${name}`;
   await consented(user);
   await addProfile(user, name.startsWith('adding') ? 'recruiter_managed' : 'self', initial);
-  const revoking = await open(user);
-  const writing = await open(user);
+  const revoking = await openTransactionAs(user);
+  const writing = await openTransactionAs(user);
   await revoking.query(REVOKE);
 
   const write = writing.query(sql, [user]).then(() => 'written', (error: Error) => error.message);
@@ -147,8 +144,8 @@ test.each([
   const user = `race-b-${name}`;
   await consented(user);
   await addProfile(user, name.startsWith('adding') ? 'recruiter_managed' : 'self', initial);
-  const writing = await open(user);
-  const revoking = await open(user);
+  const writing = await openTransactionAs(user);
+  const revoking = await openTransactionAs(user);
   await writing.query(sql, [user]);
 
   const revocation = revoking.query(REVOKE).then(() => 'revoked', (error: Error) => error.message);

@@ -12,7 +12,6 @@ declare module 'vitest' {
 
 const docker = (...args: string[]) => execFileSync('docker', args, { encoding: 'utf8' }).trim();
 
-/** One throwaway Postgres container for the whole run, published on localhost only. */
 export default async function setup(project: TestProject) {
   const id = docker('run', '-d', '--rm', '-e', 'POSTGRES_PASSWORD=admin', '-p', '127.0.0.1::5432', 'postgres:17-alpine');
   const port = docker('port', id, '5432/tcp').split(':').pop();
@@ -29,8 +28,10 @@ export default async function setup(project: TestProject) {
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
   }
-  await migrate(adminUrl, 'app-secret');
-  await migrate(adminUrl, 'app-secret'); // running twice must be harmless
+  const applyMigrations = () => migrate(adminUrl, 'app-secret');
+  await applyMigrations();
+  const verifyMigrationsAreRepeatable = applyMigrations;
+  await verifyMigrationsAreRepeatable();
 
   project.provide('adminUrl', adminUrl);
   project.provide('appUrl', `postgres://applysmith_app:app-secret@127.0.0.1:${port}/postgres`);
