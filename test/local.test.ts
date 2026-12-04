@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -16,6 +16,13 @@ const freePort = () => new Promise<number>((resolve) => {
     probe.close(() => resolve(port));
   });
 });
+const children: ChildProcess[] = [];
+function launch(overrides: Record<string, string> = {}) {
+  const child = spawn(process.execPath, ['scripts/local.mjs'], { env: { ...env, ...overrides } });
+  children.push(child);
+  return child;
+}
+
 const env = {
   ...process.env,
   APPLYSMITH_LOCAL_DIR: dir,
@@ -28,7 +35,12 @@ const env = {
   ALLOWED_HOSTS: 'example.invalid',
 };
 
-afterAll(() => {
+afterAll(async () => {
+  for (const child of children.filter((c) => c.exitCode === null && c.signalCode === null)) {
+    const exited = new Promise((resolve) => child.on('exit', resolve));
+    child.kill('SIGTERM');
+    await exited;
+  }
   for (const args of [['rm', '-f', name], ['volume', 'rm', `${name}-data`]]) {
     try { docker(...args); } catch {}
   }
@@ -39,7 +51,7 @@ const containers = () => docker('ps', '-a', '-q', '--filter', `name=^${name}$`);
 
 /** A run that is expected to end by itself. */
 function run(overrides: Record<string, string>) {
-  const child = spawn(process.execPath, ['scripts/local.mjs'], { env: { ...env, ...overrides } });
+  const child = launch(overrides);
   let output = '';
   child.stdout.on('data', (chunk) => { output += chunk; });
   child.stderr.on('data', (chunk) => { output += chunk; });
@@ -54,7 +66,7 @@ async function occupied(work: (port: string) => Promise<void>) {
 }
 
 async function start() {
-  const child = spawn(process.execPath, ['scripts/local.mjs'], { env });
+  const child = launch();
   let output = '';
   child.stdout.on('data', (chunk) => { output += chunk; });
   child.stderr.on('data', (chunk) => { output += chunk; });
@@ -100,12 +112,12 @@ test('npm run local serves a working server and keeps data and token between run
   expect(existsSync('dev-key.json')).toBe(false);
 }, 180_000);
 
-test('a folder inside the repository is refused for keys and tokens', async () => {
-  const result = await run({ APPLYSMITH_LOCAL_DIR: 'devdata' });
+test.each(['devdata', '..devdata', '.'])('the folder "%s" inside the repository is refused for keys and tokens', async (folder) => {
+  const result = await run({ APPLYSMITH_LOCAL_DIR: folder });
   expect(result.code).toBe(1);
   expect(result.output).toContain('outside the repository');
-  expect(existsSync('devdata')).toBe(false);
-});
+  expect(existsSync(join(folder, 'dev-key.json'))).toBe(false);
+}, 90_000);
 
 test.each(['APPLYSMITH_LOCAL_PORT', 'APPLYSMITH_LOCAL_DB_PORT'])('a busy %s fails without a connect command or a leftover container', async (setting) => {
   await occupied(async (port) => {
@@ -117,7 +129,7 @@ test.each(['APPLYSMITH_LOCAL_PORT', 'APPLYSMITH_LOCAL_DB_PORT'])('a busy %s fail
 }, 90_000);
 
 test('stopping during startup leaves no database running', async () => {
-  const child = spawn(process.execPath, ['scripts/local.mjs'], { env });
+  const child = launch();
   const exited = new Promise((resolve) => child.on('exit', resolve));
   await expect.poll(containers, { timeout: 30_000, interval: 20 }).not.toBe('');
   child.kill('SIGTERM');

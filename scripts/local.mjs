@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exportJWK, generateKeyPair, importJWK, SignJWT } from 'jose';
 
@@ -71,7 +71,8 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
 }
 
 const fromRoot = relative(root, dir);
-if (!fromRoot.startsWith('..') && !isAbsolute(fromRoot)) fail(`APPLYSMITH_LOCAL_DIR must be outside the repository, got ${dir}`);
+// Compare the whole first segment: a folder named "..data" is still inside the repository.
+if (fromRoot !== '..' && !fromRoot.startsWith(`..${sep}`) && !isAbsolute(fromRoot)) fail(`APPLYSMITH_LOCAL_DIR must be outside the repository, got ${dir}`);
 
 let existing = '';
 try {
