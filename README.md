@@ -54,6 +54,8 @@ npm run local
 This starts PostgreSQL in Docker, a throwaway token issuer and the server on
 `http://127.0.0.1:8123/mcp`, and prints the command that connects Claude Code. The signing key and a
 30-day token are kept in `~/.applysmith-local/`. `Ctrl+C` stops everything and keeps your data.
+Claude Code stores the token you give it: after 30 days, run `claude mcp remove applysmith` and
+connect again.
 
 **For development only.** Do not expose it to other people or machines. Clients that run in the
 cloud, such as claude.ai, cannot reach `localhost`.
@@ -62,7 +64,6 @@ To remove everything:
 
 ```
 claude mcp remove applysmith
-docker rm -f applysmith-local-db
 docker volume rm applysmith-local-db-data
 rm -r ~/.applysmith-local
 ```

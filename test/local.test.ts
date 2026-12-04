@@ -35,6 +35,24 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+const containers = () => docker('ps', '-a', '-q', '--filter', `name=^${name}$`);
+
+/** A run that is expected to end by itself. */
+function run(overrides: Record<string, string>) {
+  const child = spawn(process.execPath, ['scripts/local.mjs'], { env: { ...env, ...overrides } });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk; });
+  child.stderr.on('data', (chunk) => { output += chunk; });
+  return new Promise<{ code: number | null; output: string }>((resolve) => child.on('close', (code) => resolve({ code, output })));
+}
+
+async function occupied(work: (port: string) => Promise<void>) {
+  const server = createServer().listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  await work(String((server.address() as AddressInfo).port));
+  server.close();
+}
+
 async function start() {
   const child = spawn(process.execPath, ['scripts/local.mjs'], { env });
   let output = '';
@@ -42,7 +60,8 @@ async function start() {
   child.stderr.on('data', (chunk) => { output += chunk; });
   const exited = new Promise<number | null>((resolve) => child.on('exit', resolve));
   await expect.poll(() => (child.exitCode === null ? output : `exited: ${output}`), { timeout: 60_000 }).toContain('applysmith listening');
-  return { output: () => output, stop: () => (child.kill('SIGINT'), exited) };
+  await expect.poll(() => output, { timeout: 10_000 }).toContain('claude mcp add');
+  return { output: () => output, stop: (signal: NodeJS.Signals = 'SIGINT') => (child.kill(signal), exited) };
 }
 
 async function call(token: string, tool: string, args: Record<string, unknown> = {}) {
@@ -66,10 +85,42 @@ test('npm run local serves a working server and keeps data and token between run
   await call(token, 'account_consent', { purpose: 'profile_storage', granted: true });
   await call(token, 'profile_save', { profile: { basics: { name: 'Ada' } } });
   expect(await first.stop()).toBe(0);
-  expect(docker('inspect', '-f', '{{.State.Running}}', name)).toBe('false');
+  expect(containers()).toBe('');
+  expect(statSync(join(dir, 'db-password')).mode & 0o777).toBe(0o600);
 
+  // A changed database port applies to the next run, with the same data.
+  env.APPLYSMITH_LOCAL_DB_PORT = String(await freePort());
   const second = await start();
+  const concurrent = await run({ APPLYSMITH_LOCAL_ISSUER_PORT: String(await freePort()) });
+  expect(concurrent.code).toBe(1);
+  expect(concurrent.output).not.toContain('claude mcp add');
   expect((await call(token, 'profile_get')).profile.basics.name).toBe('Ada');
-  expect(await second.stop()).toBe(0);
+  expect(await second.stop('SIGHUP')).toBe(0);
+  expect(containers()).toBe('');
   expect(existsSync('dev-key.json')).toBe(false);
 }, 180_000);
+
+test('a folder inside the repository is refused for keys and tokens', async () => {
+  const result = await run({ APPLYSMITH_LOCAL_DIR: 'devdata' });
+  expect(result.code).toBe(1);
+  expect(result.output).toContain('outside the repository');
+  expect(existsSync('devdata')).toBe(false);
+});
+
+test.each(['APPLYSMITH_LOCAL_PORT', 'APPLYSMITH_LOCAL_DB_PORT'])('a busy %s fails without a connect command or a leftover container', async (setting) => {
+  await occupied(async (port) => {
+    const result = await run({ [setting]: port });
+    expect(result.code).toBe(1);
+    expect(result.output).not.toContain('claude mcp add');
+    expect(containers()).toBe('');
+  });
+}, 90_000);
+
+test('stopping during startup leaves no database running', async () => {
+  const child = spawn(process.execPath, ['scripts/local.mjs'], { env });
+  const exited = new Promise((resolve) => child.on('exit', resolve));
+  await expect.poll(containers, { timeout: 30_000, interval: 20 }).not.toBe('');
+  child.kill('SIGTERM');
+  await exited;
+  expect(containers()).toBe('');
+}, 90_000);
